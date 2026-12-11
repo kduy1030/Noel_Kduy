@@ -420,7 +420,7 @@ const AsciiTree3D = (() => {
   // Tham số Camera 3D (Xoay + Tiến/Lùi)
   const cam = {
     rotY: 0,
-    rotX: 0.14,
+    rotX: 0.4,
     distance: 4.3,     // Khoảng cách camera (nhỏ = tiến lại gần / phóng to, lớn = lùi xa / thu nhỏ)
     targetDist: 4.3,
     autoSpin: true,
@@ -439,16 +439,16 @@ const AsciiTree3D = (() => {
   const snowParticles = [];
   // Bốn cụm đôi xen kẽ hai hộp đơn quanh chân cây.
   const giftBoxes3D = [
-    { id: "sec-1", type: "secret", label: "***", x: -1.36, y: -1.22, z: -0.96, size: 0.29, rot: -0.42, cluster: "A", screenHit: null },
-    { id: "sec-2", type: "secret", label: "***", x: -0.96, y: -1.22, z: -1.36, size: 0.17, rot: 0.24, cluster: "A", screenHit: null },
-    { id: "pub-1", type: "public", label: "^^", x: 0.96, y: -1.22, z: -1.36, size: 0.23, rot: 0.36, cluster: "B", publicMessage: "Chúc bạn một mùa Giáng sinh an lành, ngập tràn niềm vui, yêu thương và những khoảnh khắc ấm áp bên gia đình, bạn bè.", screenHit: null },
-    { id: "sec-3", type: "secret", label: "***", x: 1.36, y: -1.22, z: -0.96, size: 0.17, rot: -0.18, cluster: "B", screenHit: null },
-    { id: "sec-4", type: "secret", label: "***", x: 1.36, y: -1.22, z: 0.96, size: 0.23, rot: -0.35, cluster: "C", screenHit: null },
-    { id: "sec-5", type: "secret", label: "***", x: 0.96, y: -1.22, z: 1.36, size: 0.17, rot: 0.43, cluster: "C", screenHit: null },
-    { id: "pub-2", type: "public", label: "^^", x: -0.96, y: -1.22, z: 1.36, size: 0.29, rot: 0.19, cluster: "D", publicMessage: "Mong ánh đèn Giáng sinh mang đến cho bạn thật nhiều bình yên, hy vọng và tiếng cười trong năm mới.", screenHit: null },
-    { id: "sec-6", type: "secret", label: "***", x: -1.36, y: -1.22, z: 0.96, size: 0.17, rot: -0.29, cluster: "D", screenHit: null },
-    { id: "pub-3", type: "public", label: "^^", x: 1.68, y: -1.22, z: 0, size: 0.23, rot: 0.48, publicMessage: "Chúc bạn luôn được ở bên những người mình yêu quý. Giáng sinh vui vẻ và năm mới thật rực rỡ!", screenHit: null },
-    { id: "sec-7", type: "secret", label: "***", x: -1.68, y: -1.22, z: 0, size: 0.23, rot: -0.51, screenHit: null }
+    { id: "sec-1", type: "secret", label: "***", x: 1.66, y: -1.22, z: 0.03, size: 0.29, rot: 0.2, cluster: "A", screenHit: null },
+    { id: "sec-2", type: "secret", label: "***", x: 1.57, y: -1.22, z: 0.54, size: 0.17, rot: -0.35, cluster: "A", screenHit: null },
+    { id: "pub-1", type: "public", label: "^^", x: -0.03, y: -1.22, z: 1.66, size: 0.23, rot: 0.45, cluster: "B", publicMessage: "Chúc bạn một mùa Giáng sinh an lành, ngập tràn niềm vui, yêu thương và những khoảnh khắc ấm áp bên gia đình, bạn bè.", screenHit: null },
+    { id: "sec-3", type: "secret", label: "***", x: -0.54, y: -1.22, z: 1.57, size: 0.17, rot: -0.1, cluster: "B", screenHit: null },
+    { id: "sec-4", type: "secret", label: "***", x: -1.66, y: -1.22, z: -0.03, size: 0.23, rot: -0.25, cluster: "C", screenHit: null },
+    { id: "sec-5", type: "secret", label: "***", x: -1.57, y: -1.22, z: -0.54, size: 0.17, rot: 0.35, cluster: "C", screenHit: null },
+    { id: "pub-2", type: "public", label: "^^", x: 0.03, y: -1.22, z: -1.66, size: 0.29, rot: 0.16, cluster: "D", publicMessage: "Mong ánh đèn Giáng sinh mang đến cho bạn thật nhiều bình yên, hy vọng và tiếng cười trong năm mới.", screenHit: null },
+    { id: "sec-6", type: "secret", label: "***", x: 0.54, y: -1.22, z: -1.57, size: 0.17, rot: -0.45, cluster: "D", screenHit: null },
+    { id: "pub-3", type: "public", label: "^^", x: 0.95, y: -1.22, z: 1.36, size: 0.23, rot: 0.42, publicMessage: "Chúc bạn luôn được ở bên những người mình yêu quý. Giáng sinh vui vẻ và năm mới thật rực rỡ!", screenHit: null },
+    { id: "sec-7", type: "secret", label: "***", x: -0.95, y: -1.22, z: -1.36, size: 0.23, rot: -0.3, screenHit: null }
   ];
 
   // Các hạt tuyết lấp lánh & gò tuyết nhỏ cố định trên bề mặt đảo tuyết
@@ -1240,7 +1240,7 @@ const AsciiTree3D = (() => {
     });
     document.getElementById("btn-reset-cam").addEventListener("click", () => {
       cam.targetDist = 4.3;
-      cam.rotX = 0.14;
+      cam.rotX = 0.4;
     });
   }
 
