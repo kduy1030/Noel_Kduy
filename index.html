@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Merry Christmas 3D ASCII</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- BƯỚC 1: Màn hình khóa Passcode kiểu bàn phím số tròn -->
+  <main id="gate-screen" class="gate-screen">
+    <div id="passcode-card" class="passcode-card">
+        <div class="gate-icon">✦</div>
+        <h1 class="gate-title">MERRY CHRISTMAS</h1>
+        <p class="gate-subtitle">Nhập mật mã để thắp sáng đêm Giáng sinh</p>
+
+      <!-- 4 chấm hiển thị tiến độ nhập -->
+      <div class="pin-dots" id="pin-dots" aria-label="Tiến độ mật khẩu 4 số">
+        <span class="dot"></span>
+        <span class="dot"></span>
+        <span class="dot"></span>
+        <span class="dot"></span>
+      </div>
+
+      <!-- Bàn phím số tròn 3x4 -->
+      <div class="keypad-grid" id="keypad-grid">
+        <button type="button" class="key-btn" data-key="1">1</button>
+        <button type="button" class="key-btn" data-key="2">2</button>
+        <button type="button" class="key-btn" data-key="3">3</button>
+        <button type="button" class="key-btn" data-key="4">4</button>
+        <button type="button" class="key-btn" data-key="5">5</button>
+        <button type="button" class="key-btn" data-key="6">6</button>
+        <button type="button" class="key-btn" data-key="7">7</button>
+        <button type="button" class="key-btn" data-key="8">8</button>
+        <button type="button" class="key-btn" data-key="9">9</button>
+
+        <!-- Biểu tượng trang trí góc dưới trái giống ảnh mẫu -->
+        <div class="key-decor" aria-hidden="true">❄</div>
+        <button type="button" class="key-btn" data-key="0">0</button>
+        <button type="button" class="key-btn key-del" data-action="delete" aria-label="Xóa số">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"></path>
+            <line x1="18" y1="9" x2="12" y2="15"></line>
+            <line x1="12" y1="9" x2="18" y2="15"></line>
+          </svg>
+        </button>
+      </div>
+
+      <p id="gate-status" class="gate-status" aria-live="polite"></p>
+    </div>
+  </main>
+
+  <!-- BƯỚC 2: Không gian Cây thông ASCII 3D -->
+  <section id="main-stage" class="main-stage hidden" aria-hidden="true">
+    <!-- Thanh điều khiển góc trên -->
+    <header class="hud-top">
+      <div class="hud-badge">3D ASCII • Kéo xoay / Cuộn tiến lùi</div>
+
+      <div class="hud-controls">
+        <div class="audio-control" role="group" aria-label="Điều khiển âm lượng">
+          <button id="btn-mute" class="hud-btn btn-square" type="button" title="Tắt/Bật tiếng" aria-label="Tắt hoặc bật tiếng">♪</button>
+          <button id="btn-vol-down" class="hud-btn btn-circle" type="button" title="Giảm âm lượng" aria-label="Giảm âm lượng">−</button>
+          <button id="btn-vol-up" class="hud-btn btn-circle" type="button" title="Tăng âm lượng" aria-label="Tăng âm lượng">+</button>
+        </div>
+        <button id="btn-blink" class="hud-btn btn-square" type="button" title="Bật đèn nhấp nháy" aria-label="Bật đèn nhấp nháy" aria-pressed="false">✦</button>
+      </div>
+    </header>
+
+    <!-- Canvas hiển thị cây thông 3D ASCII & tuyết 3D -->
+    <canvas id="ascii-canvas" tabindex="-1" aria-label="Cây thông ASCII 3D tương tác"></canvas>
+
+
+    <!-- Cụm nút hỗ trợ tiến/lùi & đặt lại góc nhìn cho cả Mobile và PC -->
+    <div class="camera-controls" aria-label="Điều khiển góc nhìn 3D">
+      <button id="btn-zoom-in" class="hud-btn" title="Tiến lại gần (+)">+</button>
+      <button id="btn-zoom-out" class="hud-btn" title="Lùi ra xa (−)">−</button>
+      <button id="btn-reset-cam" class="hud-btn hud-btn-wide" title="Góc nhìn mặc định">⟲</button>
+    </div>
+  </section>
+
+  <div id="gift-modal" class="gift-modal hidden" role="presentation">
+    <section class="gift-card" role="dialog" aria-modal="true" aria-labelledby="gift-modal-title">
+      <button id="gift-modal-close" class="gift-modal-close" type="button" aria-label="Đóng thiệp" title="Đóng">×</button>
+      <h2 id="gift-modal-title" class="gift-modal-title">Thiệp Giáng sinh</h2>
+      <div id="gift-modal-content" class="gift-modal-content"></div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

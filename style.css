@@ -1,0 +1,464 @@
+:root {
+  --bg-deep: #022859;
+  --surface: #023373;
+  --border-teal: #025373;
+  --accent-gold: #F2D06B;
+  --accent-coral: #F29580;
+  --text-light: #F4F7FB;
+  --text-muted: #8FAEC9;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background-color: var(--bg-deep);
+  color: var(--text-light);
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+/* --- BƯỚC 1: MÀN HÌNH KHÓA BÀN PHÍM SỐ TRÒN --- */
+.gate-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: radial-gradient(circle at 50% 25%, #025373 0%, #023373 35%, var(--bg-deep) 85%);
+  z-index: 100;
+  transition: opacity 0.7s ease, transform 0.7s ease;
+}
+
+.gate-screen.unlocked {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+/* Khung chữ nhật hơi bo góc nhẹ theo palette */
+.passcode-card {
+  width: 100%;
+  max-width: 340px;
+  background-color: rgba(2, 51, 115, 0.72);
+  border: 1.5px solid var(--border-teal);
+  border-radius: 16px;
+  padding: 28px 22px 24px;
+  text-align: center;
+  box-shadow: 0 20px 50px rgba(1, 12, 30, 0.6);
+  backdrop-filter: blur(8px);
+}
+
+.passcode-card.shake {
+  animation: cardShake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+  border-color: var(--accent-coral);
+}
+
+.gate-icon {
+  font-size: 22px;
+  color: var(--accent-gold);
+  margin-bottom: 8px;
+  text-shadow: 0 0 12px rgba(242, 208, 107, 0.55);
+}
+
+.gate-title {
+  font-size: 1.1rem;
+  letter-spacing: 0.16em;
+  color: var(--accent-gold);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.gate-subtitle {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-bottom: 18px;
+}
+
+/* 4 chấm tròn nhỏ phía trên bàn phím */
+.pin-dots {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 26px;
+}
+
+.pin-dots .dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-teal);
+  background-color: transparent;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.pin-dots .dot.active {
+  background-color: var(--accent-gold);
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 10px rgba(242, 208, 107, 0.7);
+  transform: scale(1.12);
+}
+
+.pin-dots .dot.error {
+  background-color: var(--accent-coral);
+  border-color: var(--accent-coral);
+  box-shadow: 0 0 10px rgba(242, 149, 128, 0.7);
+}
+
+/* Lưới bàn phím số tròn 3x4 */
+.keypad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 68px);
+  justify-content: center;
+  gap: 16px 20px;
+  margin-bottom: 14px;
+}
+
+.key-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(2, 83, 115, 0.95);
+  background: radial-gradient(circle at 35% 30%, rgba(2, 83, 115, 0.55), rgba(2, 40, 89, 0.92));
+  box-shadow: inset 0 1px 2px rgba(244, 247, 251, 0.12), 0 6px 14px rgba(1, 14, 34, 0.45);
+  color: var(--text-light);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1.5rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.key-btn:hover {
+  border-color: var(--accent-gold);
+}
+
+.key-btn:active, .key-btn.pressed {
+  transform: scale(0.92);
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: radial-gradient(circle at 50% 50%, rgba(242, 208, 107, 0.22), rgba(2, 40, 89, 0.95));
+}
+
+.key-del {
+  color: var(--text-muted);
+}
+
+.key-del:active {
+  color: var(--accent-coral);
+  border-color: var(--accent-coral);
+}
+
+.key-decor {
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--border-teal);
+  font-size: 1.35rem;
+  opacity: 0.85;
+}
+
+.gate-status {
+  min-height: 18px;
+  font-size: 0.75rem;
+  color: var(--accent-coral);
+}
+
+/* --- BƯỚC 2: KHÔNG GIAN CÂY THÔNG 3D --- */
+.main-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 45%, #023373 0%, var(--bg-deep) 80%);
+  opacity: 0;
+  transition: opacity 0.85s ease;
+}
+
+.main-stage.visible {
+  opacity: 1;
+}
+
+.hidden {
+  display: none;
+}
+
+#ascii-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+#ascii-canvas:active {
+  cursor: grabbing;
+}
+
+.hud-top {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.hud-badge {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  background-color: rgba(2, 51, 115, 0.72);
+  border: 1px solid var(--border-teal);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.audio-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.hud-btn {
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid var(--border-teal);
+  background-color: rgba(2, 51, 115, 0.85);
+  color: var(--accent-gold);
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 4px 12px rgba(1, 14, 34, 0.45);
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+/* Nút tắt âm: khung vuông bo góc */
+.btn-square {
+  border-radius: 9px;
+}
+
+/* Nút tăng giảm âm lượng: khung tròn */
+.btn-circle {
+  border-radius: 50%;
+}
+
+.hud-btn:hover, .hud-btn:active {
+  border-color: var(--accent-gold);
+  background-color: var(--border-teal);
+  transform: scale(0.95);
+}
+
+.hud-btn.muted {
+  color: var(--accent-coral);
+  border-color: var(--accent-coral);
+}
+
+.hud-btn.active {
+  color: var(--accent-gold);
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 14px rgba(242, 208, 107, 0.42);
+}
+
+/* Cụm nút tiến/lùi góc dưới phải */
+.camera-controls {
+  position: fixed;
+  right: 14px;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@keyframes cardShake {
+  10%, 90% { transform: translateX(-3px); }
+  20%, 80% { transform: translateX(5px); }
+  30%, 50%, 70% { transform: translateX(-7px); }
+  40%, 60% { transform: translateX(7px); }
+}
+
+@media (max-width: 480px) {
+  .hud-badge {
+    display: none;
+  }
+  .hud-top {
+    justify-content: flex-end;
+  }
+  .keypad-grid {
+    grid-template-columns: repeat(3, 62px);
+    gap: 14px 16px;
+  }
+  .key-btn, .key-decor {
+    width: 62px;
+    height: 62px;
+  }
+
+  .hud-controls {
+    gap: 8px;
+  }
+
+  .audio-control {
+    gap: 6px;
+  }
+}
+
+.gift-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(2, 12, 30, 0.78);
+  backdrop-filter: blur(7px);
+  touch-action: auto;
+}
+
+.gift-modal.hidden {
+  display: none;
+}
+
+.gift-card {
+  position: relative;
+  width: min(100%, 440px);
+  max-height: min(80vh, 620px);
+  overflow: auto;
+  padding: 32px 26px 26px;
+  border: 1px solid var(--border-teal);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(2, 51, 115, 0.98), rgba(2, 40, 89, 0.98));
+  box-shadow: 0 24px 70px rgba(1, 12, 30, 0.7);
+  color: var(--text-light);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  touch-action: auto;
+}
+
+.gift-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border-teal);
+  border-radius: 9px;
+  background: var(--bg-deep);
+  color: var(--text-light);
+  font-size: 1.4rem;
+  cursor: pointer;
+}
+
+.gift-modal-title {
+  margin: 0 34px 18px 0;
+  color: var(--accent-gold);
+  font-size: 1.2rem;
+}
+
+.gift-message, .gift-greeting {
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.gift-greeting {
+  margin-bottom: 10px;
+  color: var(--accent-gold);
+  font-weight: 700;
+}
+
+.gift-form {
+  display: grid;
+  gap: 10px;
+}
+
+.gift-form label {
+  margin-top: 4px;
+  color: var(--text-light);
+  font-size: 0.9rem;
+}
+
+.gift-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-teal);
+  border-radius: 8px;
+  outline: none;
+  background: rgba(2, 40, 89, 0.85);
+  color: var(--text-light);
+  font: inherit;
+  user-select: text;
+  touch-action: auto;
+}
+
+.gift-form input:focus {
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 2px rgba(242, 208, 107, 0.18);
+}
+
+.gift-form-status {
+  min-height: 20px;
+  color: var(--accent-coral);
+  font-size: 0.88rem;
+}
+
+.gift-submit {
+  min-height: 44px;
+  border: 1px solid var(--accent-gold);
+  border-radius: 9px;
+  background: var(--accent-gold);
+  color: var(--bg-deep);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.gift-submit:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.gift-form.shake {
+  animation: giftShake 0.36s ease-in-out;
+}
+
+@keyframes giftShake {
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+
+@media (max-width: 480px) {
+  .gift-modal {
+    padding: 14px;
+  }
+
+  .gift-card {
+    padding: 30px 20px 22px;
+  }
+}
