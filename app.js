@@ -532,6 +532,7 @@ const AsciiTree3D = (() => {
   const wishRings = [];
   const WISH_STORAGE_KEY = "xmas_ascii_wishes_v1";
   const SHOOTING_STAR_TRAIL_CHARS = ["✦", "*", "+", "·"];
+  const WISH_COMET_TRAIL_COUNT = 7;
   // Bốn cụm đôi xen kẽ hai hộp đơn quanh chân cây.
   const giftBoxes3D = [
     { id: "sec-1", type: "secret", label: "***", x: 1.657, y: -1.22, z: -0.087, size: 0.29, rot: 0.2, cluster: "A", screenHit: null },
@@ -1544,7 +1545,9 @@ const AsciiTree3D = (() => {
         char = pulse > 0.52 ? "★" : "✦";
         color = pulse > 0.5 ? "#F2D06B" : "#F29580";
         sizeMult = 0.085 + pulse * 0.015;
-        pointAlpha = 0.72 + pulse * 0.28;
+        pointAlpha = 0.92 + pulse * 0.08;
+        glow = true;
+        shadowBlur = 12 + pulse * 8;
       } else if (pt.type === "ornament_coral") {
         char = "@";
         color = "#F29580";
@@ -1577,9 +1580,10 @@ const AsciiTree3D = (() => {
         }
       }
 
-      const pointSize = pt.type === "wish_star"
+      const basePointSize = pt.type === "wish_star"
         ? Math.max(14, Math.min(28, proj.scale * sizeMult))
         : Math.max(8, Math.min(24, proj.scale * sizeMult));
+      const pointSize = pt.type === "wish_star" ? basePointSize * 2.5 : basePointSize;
       const point = {
         x: proj.screenX,
         y: proj.screenY,
@@ -1602,6 +1606,35 @@ const AsciiTree3D = (() => {
           : null;
       }
       renderList.push(point);
+      if (pt.type === "wish_star") {
+        const wishT = Math.max(0.18, Math.min(0.85, (pt.y + 1.15) / 2.25));
+        const wishAngle = Math.atan2(pt.z, pt.x);
+        for (let trailIndex = 0; trailIndex < WISH_COMET_TRAIL_COUNT; trailIndex++) {
+          const trailDistance = (trailIndex + 1) / (WISH_COMET_TRAIL_COUNT + 1);
+          const trailT = Math.max(0.08, wishT - trailDistance * 0.06);
+          const trailAngle = wishAngle - (wishT - trailT) * 5.5 * Math.PI * 2;
+          const trailRadius = Math.pow(1 - trailT, 0.92) * 1.12 + 0.11;
+          const trailPoint = project3D(
+            Math.cos(trailAngle) * trailRadius,
+            -1.15 + trailT * 2.25,
+            Math.sin(trailAngle) * trailRadius,
+            cosY, sinY, cosX, sinX, fov
+          );
+          if (!trailPoint) continue;
+
+          renderList.push({
+            x: trailPoint.screenX,
+            y: trailPoint.screenY,
+            z: trailPoint.zCam,
+            char: SHOOTING_STAR_TRAIL_CHARS[trailIndex % SHOOTING_STAR_TRAIL_CHARS.length],
+            color: `rgb(${Math.round(242 + 2 * trailDistance)}, ${Math.round(208 + 39 * trailDistance)}, ${Math.round(107 + 144 * trailDistance)})`,
+            size: Math.max(5, pointSize * (0.32 - trailDistance * 0.17)),
+            alpha: pointAlpha * (0.58 - trailDistance * 0.42),
+            glow: false,
+            shadowBlur: 0
+          });
+        }
+      }
       if (ledGlow > 0.08) {
         renderList.push({
           x: proj.screenX,
