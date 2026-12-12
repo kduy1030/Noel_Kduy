@@ -54,15 +54,19 @@
   <section id="main-stage" class="main-stage hidden" aria-hidden="true">
     <!-- Thanh điều khiển góc trên -->
     <header class="hud-top">
-      <div class="hud-badge">3D ASCII • Kéo xoay / Cuộn tiến lùi</div>
+      <div class="hud-badge">3D ASCII • Kéo xoay / Cuộn tiến lùi / Space thổi tuyết</div>
 
       <div class="hud-controls">
         <div class="audio-control" role="group" aria-label="Điều khiển âm lượng">
           <button id="btn-mute" class="hud-btn btn-square" type="button" title="Tắt/Bật tiếng" aria-label="Tắt hoặc bật tiếng">♪</button>
           <button id="btn-vol-down" class="hud-btn btn-circle" type="button" title="Giảm âm lượng" aria-label="Giảm âm lượng">−</button>
+          <div class="vol-bar-track" aria-hidden="true">
+            <div id="vol-bar-fill" class="vol-bar-fill"></div>
+          </div>
           <button id="btn-vol-up" class="hud-btn btn-circle" type="button" title="Tăng âm lượng" aria-label="Tăng âm lượng">+</button>
         </div>
         <button id="btn-blink" class="hud-btn btn-square" type="button" title="Bật đèn nhấp nháy" aria-label="Bật đèn nhấp nháy" aria-pressed="false">✦</button>
+        <button id="btn-wish" class="hud-btn btn-square" type="button" title="Gửi điều ước" aria-label="Gửi điều ước">✎</button>
       </div>
     </header>
 

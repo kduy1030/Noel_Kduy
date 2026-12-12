@@ -178,10 +178,76 @@ function showSecretGiftForm() {
   });
 }
 
+function showWishForm() {
+  openGiftModal("Gửi điều ước lên cây", (container) => {
+    const form = document.createElement("form");
+    form.className = "gift-form";
+
+    const senderLabel = document.createElement("label");
+    senderLabel.htmlFor = "wish-sender";
+    senderLabel.textContent = "Tên của bạn (không bắt buộc)";
+    const senderInput = document.createElement("input");
+    senderInput.id = "wish-sender";
+    senderInput.name = "sender";
+    senderInput.autocomplete = "name";
+
+    const wishLabel = document.createElement("label");
+    wishLabel.htmlFor = "wish-text";
+    wishLabel.textContent = "Lời ước Giáng sinh";
+    const wishInput = document.createElement("textarea");
+    wishInput.id = "wish-text";
+    wishInput.name = "wish";
+    wishInput.maxLength = 120;
+    wishInput.required = true;
+
+    const counter = document.createElement("p");
+    counter.className = "wish-char-count";
+    counter.setAttribute("aria-live", "polite");
+    counter.textContent = `0/${wishInput.maxLength}`;
+    wishInput.addEventListener("input", () => {
+      counter.textContent = `${wishInput.value.length}/${wishInput.maxLength}`;
+    });
+
+    const status = document.createElement("p");
+    status.className = "gift-form-status";
+    status.setAttribute("aria-live", "polite");
+
+    const submit = document.createElement("button");
+    submit.className = "gift-submit";
+    submit.type = "submit";
+    submit.textContent = "Thắp sao điều ước";
+
+    form.append(senderLabel, senderInput, wishLabel, wishInput, counter, status, submit);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const wishText = wishInput.value.trim();
+      if (!wishText) {
+        status.textContent = "Hãy viết một điều ước trước khi gửi.";
+        wishInput.focus();
+        return;
+      }
+
+      submit.disabled = true;
+      try {
+        AsciiTree3D.launchWishStar(senderInput.value.trim() || "Một người bạn", wishText);
+        closeGiftModal();
+      } catch (error) {
+        console.error("Không thể khởi chạy sao điều ước:", error);
+        status.textContent = "Chưa thể thắp sao lúc này. Vui lòng thử lại.";
+        submit.disabled = false;
+      }
+    });
+
+    container.appendChild(form);
+    senderInput.focus();
+  });
+}
+
 document.getElementById("gift-modal-close").addEventListener("click", closeGiftModal);
 giftModal.addEventListener("click", (event) => {
   if (event.target === giftModal) closeGiftModal();
 });
+document.getElementById("btn-wish").addEventListener("click", showWishForm);
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !giftModal.classList.contains("hidden")) {
     closeGiftModal();
@@ -195,9 +261,9 @@ const AudioController = (() => {
   const btnMute = document.getElementById("btn-mute");
   const btnDown = document.getElementById("btn-vol-down");
   const btnUp = document.getElementById("btn-vol-up");
+  const volFill = document.getElementById("vol-bar-fill");
 
-
-  let volume = 0.6;
+  let volume = 0.7;
   let isMuted = false;
   let isPlaying = false;
   let audioCtx = null;
@@ -241,10 +307,12 @@ const AudioController = (() => {
     [N.C4, 950], [N.R, 450]
   ];
 
-    function updateUI() {
-        btnMute.classList.toggle("muted", isMuted || volume === 0);
-        btnMute.textContent = isMuted || volume === 0 ? "✕" : "♪";
-    }
+  function updateUI() {
+      const displayVol = isMuted ? 0 : volume;
+      if (volFill) volFill.style.width = `${Math.round(displayVol * 100)}%`;
+      btnMute.classList.toggle("muted", isMuted || volume === 0);
+      btnMute.textContent = isMuted || volume === 0 ? "✕" : "♪";
+  }
 
   function playNote(freq, durMs) {
     if (!freq || isMuted || volume <= 0 || !audioCtx) return;
@@ -338,6 +406,27 @@ function renderDots(state = "normal") {
   });
 }
 
+function launchTreeSceneWithMotionPermission() {
+  const motionEvent = window.DeviceMotionEvent;
+  if (!motionEvent || typeof motionEvent.requestPermission !== "function") {
+    launchTreeScene();
+    return;
+  }
+
+  try {
+    motionEvent.requestPermission().then(
+      () => launchTreeScene(),
+      (error) => {
+        console.warn("Không thể xin quyền cảm biến chuyển động:", error);
+        launchTreeScene();
+      }
+    );
+  } catch (error) {
+    console.warn("Không thể xin quyền cảm biến chuyển động:", error);
+    launchTreeScene();
+  }
+}
+
 function handleDigit(digit) {
   if (isLockedInput || currentPin.length >= 4) return;
   currentPin += digit;
@@ -349,8 +438,8 @@ function handleDigit(digit) {
       isLockedInput = true;
       gateStatus.style.color = "#F2D06B";
       gateStatus.textContent = "Đã mở khóa ✦";
+      launchTreeSceneWithMotionPermission();
       AudioController.start();
-      launchTreeScene();
     } else {
       isLockedInput = true;
       renderDots("error");
@@ -413,6 +502,9 @@ const AsciiTree3D = (() => {
   let height = 0;
   let dpr = 1;
   let blinkEnabled = false;
+  let snowSwirl = 0;
+  let lastMotionSample = null;
+  let lastMotionTrigger = -Infinity;
   let starOverdriveUntil = 0;
   let starScreenHit = null;
   let pointerDown = null;
@@ -432,27 +524,187 @@ const AsciiTree3D = (() => {
 
   // Bộ ký tự đổ bóng từ tối/xa -> sáng/gần
   const SHADE_CHARS = ".:-=+*#%@&";
-  const BLINK_POINT_COUNT = 10;
-
   // Dữ liệu điểm 3D của cây thông xoắn ốc
   const treePoints = [];
   const snowParticles = [];
+  const wishStars = [];
+  const shootingStars = [];
+  const wishRings = [];
+  const WISH_STORAGE_KEY = "xmas_ascii_wishes_v1";
+  const SHOOTING_STAR_TRAIL_CHARS = ["✦", "*", "+", "·"];
   // Bốn cụm đôi xen kẽ hai hộp đơn quanh chân cây.
   const giftBoxes3D = [
-    { id: "sec-1", type: "secret", label: "***", x: 1.66, y: -1.22, z: 0.03, size: 0.29, rot: 0.2, cluster: "A", screenHit: null },
-    { id: "sec-2", type: "secret", label: "***", x: 1.57, y: -1.22, z: 0.54, size: 0.17, rot: -0.35, cluster: "A", screenHit: null },
-    { id: "pub-1", type: "public", label: "^^", x: -0.03, y: -1.22, z: 1.66, size: 0.23, rot: 0.45, cluster: "B", publicMessage: "Chúc bạn một mùa Giáng sinh an lành, ngập tràn niềm vui, yêu thương và những khoảnh khắc ấm áp bên gia đình, bạn bè.", screenHit: null },
-    { id: "sec-3", type: "secret", label: "***", x: -0.54, y: -1.22, z: 1.57, size: 0.17, rot: -0.1, cluster: "B", screenHit: null },
-    { id: "sec-4", type: "secret", label: "***", x: -1.66, y: -1.22, z: -0.03, size: 0.23, rot: -0.25, cluster: "C", screenHit: null },
-    { id: "sec-5", type: "secret", label: "***", x: -1.57, y: -1.22, z: -0.54, size: 0.17, rot: 0.35, cluster: "C", screenHit: null },
-    { id: "pub-2", type: "public", label: "^^", x: 0.03, y: -1.22, z: -1.66, size: 0.29, rot: 0.16, cluster: "D", publicMessage: "Mong ánh đèn Giáng sinh mang đến cho bạn thật nhiều bình yên, hy vọng và tiếng cười trong năm mới.", screenHit: null },
-    { id: "sec-6", type: "secret", label: "***", x: 0.54, y: -1.22, z: -1.57, size: 0.17, rot: -0.45, cluster: "D", screenHit: null },
+    { id: "sec-1", type: "secret", label: "***", x: 1.657, y: -1.22, z: -0.087, size: 0.29, rot: 0.2, cluster: "A", screenHit: null },
+    { id: "sec-2", type: "secret", label: "***", x: 1.526, y: -1.22, z: 0.648, size: 0.17, rot: -0.35, cluster: "A", screenHit: null },
+    { id: "pub-1", type: "public", label: "^^", x: 0.087, y: -1.22, z: 1.658, size: 0.23, rot: 0.45, cluster: "B", publicMessage: "Chúc bạn một mùa Giáng sinh an lành, ngập tràn niềm vui, yêu thương và những khoảnh khắc ấm áp bên gia đình, bạn bè.", screenHit: null },
+    { id: "sec-3", type: "secret", label: "***", x: -0.649, y: -1.22, z: 1.528, size: 0.17, rot: -0.1, cluster: "B", screenHit: null },
+    { id: "sec-4", type: "secret", label: "***", x: -1.657, y: -1.22, z: 0.087, size: 0.23, rot: -0.25, cluster: "C", screenHit: null },
+    { id: "sec-5", type: "secret", label: "***", x: -1.526, y: -1.22, z: -0.648, size: 0.17, rot: 0.35, cluster: "C", screenHit: null },
+    { id: "pub-2", type: "public", label: "^^", x: -0.087, y: -1.22, z: -1.658, size: 0.29, rot: 0.16, cluster: "D", publicMessage: "Mong ánh đèn Giáng sinh mang đến cho bạn thật nhiều bình yên, hy vọng và tiếng cười trong năm mới.", screenHit: null },
+    { id: "sec-6", type: "secret", label: "***", x: 0.649, y: -1.22, z: -1.528, size: 0.17, rot: -0.45, cluster: "D", screenHit: null },
     { id: "pub-3", type: "public", label: "^^", x: 0.95, y: -1.22, z: 1.36, size: 0.23, rot: 0.42, publicMessage: "Chúc bạn luôn được ở bên những người mình yêu quý. Giáng sinh vui vẻ và năm mới thật rực rỡ!", screenHit: null },
     { id: "sec-7", type: "secret", label: "***", x: -0.95, y: -1.22, z: -1.36, size: 0.23, rot: -0.3, screenHit: null }
   ];
 
   // Các hạt tuyết lấp lánh & gò tuyết nhỏ cố định trên bề mặt đảo tuyết
   const groundDetails = [];
+  function restoreWishStars() {
+    try {
+      const stored = window.localStorage.getItem(WISH_STORAGE_KEY);
+      if (!stored) return;
+
+      const parsed = JSON.parse(stored);
+      if (!Array.isArray(parsed)) {
+        throw new TypeError("Danh sách điều ước đã lưu không hợp lệ.");
+      }
+
+      const validWishes = parsed.filter((wish) => (
+        wish &&
+        typeof wish.sender === "string" &&
+        typeof wish.wishText === "string" &&
+        wish.wishText.trim().length > 0 &&
+        wish.wishText.length <= 120 &&
+        Number.isFinite(wish.x) &&
+        Number.isFinite(wish.y) &&
+        Number.isFinite(wish.z) &&
+        Number.isFinite(wish.createdAt)
+      ));
+      if (validWishes.length !== parsed.length) {
+        console.warn("Một số điều ước đã lưu không hợp lệ và sẽ bị bỏ qua.");
+      }
+
+      validWishes.forEach((wish, index) => {
+        const point = {
+          ...wish,
+          type: "wish_star",
+          nx: 0,
+          ny: 1,
+          nz: 0,
+          phase: index * Math.PI,
+          screenHit: null
+        };
+        wishStars.push(point);
+        treePoints.push(point);
+      });
+    } catch (error) {
+      console.warn("Không thể tải các điều ước đã lưu:", error);
+    }
+  }
+
+  function persistWishStars() {
+    const savedWishes = wishStars.map(({ sender, wishText, x, y, z, createdAt }) => ({
+      sender,
+      wishText,
+      x,
+      y,
+      z,
+      createdAt
+    }));
+
+    try {
+      window.localStorage.setItem(WISH_STORAGE_KEY, JSON.stringify(savedWishes));
+    } catch (error) {
+      console.warn("Không thể lưu điều ước vào bộ nhớ trình duyệt:", error);
+    }
+  }
+
+  function addLandedWishStar(wish) {
+    const point = {
+      ...wish,
+      type: "wish_star",
+      nx: 0,
+      ny: 1,
+      nz: 0,
+      phase: wishStars.length * Math.PI,
+      screenHit: null
+    };
+    wishStars.push(point);
+    treePoints.push(point);
+    wishRings.push({ x: point.x, y: point.y, z: point.z, startedAt: performance.now() });
+    persistWishStars();
+  }
+
+  function updateShootingStars(now, renderList, cosY, sinY, cosX, sinX, fov) {
+    for (let starIndex = shootingStars.length - 1; starIndex >= 0; starIndex--) {
+      const star = shootingStars[starIndex];
+      const progress = Math.min(1, (now - star.startedAt) / star.duration);
+      if (progress >= 1) {
+        addLandedWishStar(star.wish);
+        shootingStars.splice(starIndex, 1);
+        continue;
+      }
+
+      const eased = progress * progress * (3 - 2 * progress);
+      const angle = star.startAngle + Math.PI * 3 * eased;
+      const radius = star.startRadius + (star.targetRadius - star.startRadius) * eased;
+      const orbitX = Math.cos(angle) * radius;
+      const orbitZ = Math.sin(angle) * radius;
+      const endOrbitX = Math.cos(star.startAngle + Math.PI * 3) * star.targetRadius;
+      const endOrbitZ = Math.sin(star.startAngle + Math.PI * 3) * star.targetRadius;
+      const x = orbitX + (star.wish.x - endOrbitX) * eased;
+      const z = orbitZ + (star.wish.z - endOrbitZ) * eased;
+      const y = star.startY + (star.wish.y - star.startY) * eased + Math.sin(progress * Math.PI) * 0.48;
+
+      star.history.push({ x, y, z });
+      if (star.history.length > 14) star.history.shift();
+
+      const head = project3D(x, y, z, cosY, sinY, cosX, sinX, fov);
+      if (!head) continue;
+
+      for (let i = 0; i < star.history.length; i++) {
+        const trail = star.history[i];
+        const point = project3D(trail.x, trail.y, trail.z, cosY, sinY, cosX, sinX, fov);
+        if (!point) continue;
+        const trailProgress = (i + 1) / star.history.length;
+        const colorBlend = 1 - trailProgress;
+        renderList.push({
+          x: point.screenX,
+          y: point.screenY,
+          z: point.zCam,
+          char: SHOOTING_STAR_TRAIL_CHARS[i % SHOOTING_STAR_TRAIL_CHARS.length],
+          color: `rgb(${Math.round(242 + 2 * colorBlend)}, ${Math.round(208 + 39 * colorBlend)}, ${Math.round(107 + 144 * colorBlend)})`,
+          size: Math.max(5, head.scale * 0.04 * (0.45 + trailProgress * 0.35)),
+          alpha: 0.08 + trailProgress * 0.62,
+          glow: false,
+          shadowBlur: 0
+        });
+      }
+
+      renderList.push({
+        x: head.screenX,
+        y: head.screenY,
+        z: head.zCam - 0.001,
+        char: "✦",
+        color: "#F2D06B",
+        size: Math.max(12, Math.min(20, head.scale * 0.075)),
+        glow: false,
+        shadowBlur: 0
+      });
+    }
+  }
+
+  function drawWishRings(now, cosY, sinY, cosX, sinX, fov) {
+    for (let i = wishRings.length - 1; i >= 0; i--) {
+      const ring = wishRings[i];
+      const progress = (now - ring.startedAt) / 760;
+      if (progress >= 1) {
+        wishRings.splice(i, 1);
+        continue;
+      }
+
+      const point = project3D(ring.x, ring.y, ring.z, cosY, sinY, cosX, sinX, fov);
+      if (!point) continue;
+      ctx.save();
+      ctx.globalAlpha = 1 - progress;
+      ctx.strokeStyle = "#F2D06B";
+      ctx.lineWidth = 2 * (1 - progress) + 0.5;
+      ctx.beginPath();
+      ctx.arc(point.screenX, point.screenY, 5 + progress * 34, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function buildGroundDetails() {
     groundDetails.length = 0;
     for (let i = 0; i < 65; i++) {
@@ -502,7 +754,7 @@ const AsciiTree3D = (() => {
 
           let type = strand === 0 ? "ribbon" : "inner";
           // Điểm xuyết quả châu / đèn trang trí dọc theo rìa xoắn ốc
-          const blinkIndex = strand === 0 && r === 0 && i % 53 === 0 && t < 0.94
+          const blinkIndex = strand === 0 && r === 0 && i % 24 === 0 && t < 0.94
             ? Math.floor(i / 53)
             : -1;
           if (blinkIndex >= 0) {
@@ -575,7 +827,7 @@ const AsciiTree3D = (() => {
 
   function buildSnow() {
     snowParticles.length = 0;
-    const count = 130;
+    const count = 300;
     const snowChars = [".", "*", "+", "❄", "·"];
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -589,6 +841,48 @@ const AsciiTree3D = (() => {
         char: snowChars[i % snowChars.length]
       });
     }
+  }
+
+  function triggerSnowSwirl() {
+    snowSwirl = 1.0;
+    for (const particle of snowParticles) {
+      if (particle.y < 0.15 && Math.random() < 0.65) {
+        particle.y = -0.55 + Math.random() * 0.7;
+      }
+    }
+  }
+
+  function launchWishStar(sender, wishText) {
+    const text = wishText.trim();
+    if (!text || text.length > 120) {
+      throw new TypeError("Điều ước phải có từ 1 đến 120 ký tự.");
+    }
+
+    const t = 0.18 + Math.random() * 0.67;
+    const treeRadius = Math.pow(1 - t, 0.92) * 1.12;
+    const targetAngle = t * 5.5 * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+    const targetRadius = treeRadius + 0.11;
+    const wish = {
+      sender: sender.trim() || "Một người bạn",
+      wishText: text,
+      x: Math.cos(targetAngle) * targetRadius,
+      y: -1.15 + t * 2.25,
+      z: Math.sin(targetAngle) * targetRadius,
+      createdAt: Date.now()
+    };
+    const startAngle = Math.atan2(-Math.cos(cam.rotY), -Math.sin(cam.rotY));
+    const startRadius = ISLAND_RADIUS * 0.9;
+
+    shootingStars.push({
+      wish,
+      startedAt: performance.now(),
+      duration: 1800,
+      startAngle,
+      startRadius,
+      startY: -1.08,
+      targetRadius,
+      history: []
+    });
   }
 
   function resize() {
@@ -875,6 +1169,202 @@ const AsciiTree3D = (() => {
     ctx.restore();
   }
 
+// 4 Người tuyết di chuyển qua lại quanh khoảng trống giữa cây thông và các hộp quà
+  const snowmen3D = [
+    { baseAngle: 0.88,  swing: 0.34, radius: 1.32, speed: 0.75, phase: 0.0, scale: 1.00, hatColor: "#D9534F" },
+    { baseAngle: 2.52,  swing: 0.36, radius: 1.34, speed: 0.68, phase: 1.7, scale: 0.92, hatColor: "#025373" },
+    { baseAngle: 4.08,  swing: 0.32, radius: 1.32, speed: 0.82, phase: 3.1, scale: 0.96, hatColor: "#D9534F" },
+    { baseAngle: 5.65,  swing: 0.35, radius: 1.34, speed: 0.72, phase: 4.6, scale: 0.88, hatColor: "#025373" }
+  ];
+
+  function getSnowmanState(sm, time) {
+    const t = time * sm.speed + sm.phase;
+    const angle = sm.baseAngle + Math.sin(t) * sm.swing;
+    // Đạo hàm sin(t) cho biết hướng di chuyển tiến/lùi trên cung tròn để quay mặt người tuyết theo hướng đi
+    const dir = Math.cos(t) >= 0 ? 1 : -1;
+    const facing = angle + (dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+    const bobY = Math.abs(Math.sin(time * 5.2 + sm.phase)) * 0.022;
+    return {
+      x: Math.cos(angle) * sm.radius,
+      y: -1.22 + bobY,
+      z: Math.sin(angle) * sm.radius,
+      facing,
+      waddle: Math.sin(time * 5.2 + sm.phase) * 0.14
+    };
+  }
+
+  function draw3DSnowman(sm, state, cosY, sinY, cosX, sinX, fov) {
+    const s = sm.scale;
+    const cF = Math.cos(state.facing);
+    const sF = Math.sin(state.facing);
+
+    // Chuyển tọa độ cục bộ của người tuyết (z+ là phía trước mặt, x+ là bên phải) sang thế giới 3D
+    const toWorld = (lx, ly, lz) => {
+      // Lắc lư nhẹ theo nhịp bước
+      const wx = lx * Math.cos(state.waddle) - ly * Math.sin(state.waddle);
+      const wy = lx * Math.sin(state.waddle) + ly * Math.cos(state.waddle);
+      return project3D(
+        state.x + wx * cF + lz * sF,
+        state.y + wy,
+        state.z - wx * sF + lz * cF,
+        cosY, sinY, cosX, sinX, fov
+      );
+    };
+
+    const rBot = 0.105 * s;
+    const rMid = 0.078 * s;
+    const rHead = 0.056 * s;
+
+    const pShadow = project3D(state.x, -1.215, state.z, cosY, sinY, cosX, sinX, fov);
+    const pBot = toWorld(0, rBot * 0.92, 0);
+    const pMid = toWorld(0, rBot * 1.75 + rMid * 0.85, 0);
+    const pHead = toWorld(0, rBot * 1.75 + rMid * 1.65 + rHead * 0.85, 0);
+    if (!pBot || !pMid || !pHead) return;
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+
+    // 1. Bóng đổ trên mặt tuyết
+    if (pShadow) {
+      const shR = pShadow.scale * rBot * 1.45;
+      const shGrad = ctx.createRadialGradient(pShadow.screenX, pShadow.screenY + 2, 1, pShadow.screenX, pShadow.screenY + 2, shR);
+      shGrad.addColorStop(0, "rgba(2, 40, 89, 0.35)");
+      shGrad.addColorStop(1, "rgba(2, 40, 89, 0)");
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.ellipse(pShadow.screenX, pShadow.screenY + 2, shR, shR * 0.42, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Hàm vẽ khối cầu tuyết trắng đổ bóng 3D
+    const drawSnowBall = (proj, radius) => {
+      const pxR = Math.max(3, proj.scale * radius);
+      const grad = ctx.createRadialGradient(
+        proj.screenX - pxR * 0.3, proj.screenY - pxR * 0.3, pxR * 0.12,
+        proj.screenX, proj.screenY, pxR
+      );
+      grad.addColorStop(0, "#FFFFFF");
+      grad.addColorStop(0.68, "#E6F0FA");
+      grad.addColorStop(1, "#9CB8D4");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(proj.screenX, proj.screenY, pxR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(2, 51, 115, 0.25)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    };
+
+    // 2. Hai tay bằng 2 nhánh cây khô (vẽ nhánh ở xa trước, thân ở giữa, nhánh gần sau)
+    const armY = rBot * 1.75 + rMid * 1.05;
+    const arms = [
+      {
+        side: -1,
+        shoulder: toWorld(-rMid * 0.85, armY, 0),
+        elbow: toWorld(-rMid * 2.15, armY + 0.045 * s, 0.03 * s),
+        twig1: toWorld(-rMid * 2.55, armY + 0.085 * s, 0.04 * s),
+        twig2: toWorld(-rMid * 2.48, armY + 0.015 * s, 0.05 * s)
+      },
+      {
+        side: 1,
+        shoulder: toWorld(rMid * 0.85, armY, 0),
+        elbow: toWorld(rMid * 2.15, armY + 0.045 * s, 0.03 * s),
+        twig1: toWorld(rMid * 2.55, armY + 0.085 * s, 0.04 * s),
+        twig2: toWorld(rMid * 2.48, armY + 0.015 * s, 0.05 * s)
+      }
+    ].filter((a) => a.shoulder && a.elbow && a.twig1 && a.twig2)
+     .sort((a, b) => b.elbow.zCam - a.elbow.zCam);
+
+    const drawBranch = (arm) => {
+      ctx.strokeStyle = "#5C3A21";
+      ctx.lineCap = "round";
+      ctx.lineWidth = Math.max(1.4, arm.shoulder.scale * 0.013 * s);
+      ctx.beginPath();
+      ctx.moveTo(arm.shoulder.screenX, arm.shoulder.screenY);
+      ctx.lineTo(arm.elbow.screenX, arm.elbow.screenY);
+      ctx.lineTo(arm.twig1.screenX, arm.twig1.screenY);
+      ctx.moveTo(arm.elbow.screenX, arm.elbow.screenY);
+      ctx.lineTo(arm.twig2.screenX, arm.twig2.screenY);
+      ctx.stroke();
+    };
+
+    if (arms[0] && arms[0].elbow.zCam > pMid.zCam) drawBranch(arms[0]);
+
+    // 3. Thân 3 khối cầu tuyết
+    drawSnowBall(pBot, rBot);
+    drawSnowBall(pMid, rMid);
+    drawSnowBall(pHead, rHead);
+
+    // Vẽ nhánh tay phía trước thân
+    for (const arm of arms) {
+      if (arm.elbow.zCam <= pMid.zCam) drawBranch(arm);
+    }
+
+    // 4. Mắt than đen & Mũi cà rốt cam 3D (chỉ vẽ rõ khi mặt hướng về phía camera)
+    const headBaseY = rBot * 1.75 + rMid * 1.65 + rHead * 0.85;
+    const eyeL = toWorld(-rHead * 0.36, headBaseY + rHead * 0.22, rHead * 0.92);
+    const eyeR = toWorld(rHead * 0.36, headBaseY + rHead * 0.22, rHead * 0.92);
+    const noseBase = toWorld(0, headBaseY + rHead * 0.02, rHead * 0.95);
+    const noseTip = toWorld(0, headBaseY - rHead * 0.04, rHead * 1.75);
+
+    ctx.fillStyle = "#0A1128";
+    [eyeL, eyeR].forEach((eye) => {
+      if (eye && eye.zCam < pHead.zCam + 0.02) {
+        ctx.beginPath();
+        ctx.arc(eye.screenX, eye.screenY, Math.max(1.2, eye.scale * 0.011 * s), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    if (noseBase && noseTip && noseBase.zCam < pHead.zCam + 0.03) {
+      const dx = noseTip.screenX - noseBase.screenX;
+      const dy = noseTip.screenY - noseBase.screenY;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * Math.max(1.6, noseBase.scale * 0.014 * s);
+      const ny = (dx / len) * Math.max(1.6, noseBase.scale * 0.014 * s);
+
+      ctx.fillStyle = "#F27D3D";
+      ctx.beginPath();
+      ctx.moveTo(noseBase.screenX + nx, noseBase.screenY + ny);
+      ctx.lineTo(noseBase.screenX - nx, noseBase.screenY - ny);
+      ctx.lineTo(noseTip.screenX, noseTip.screenY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 5. Mũ chóp nhọn trên đầu
+    const hatBaseY = headBaseY + rHead * 0.82;
+    const hatTip = toWorld(-0.015 * s, hatBaseY + 0.115 * s, -0.01 * s);
+    const hatLeft = toWorld(-rHead * 0.95, hatBaseY, 0);
+    const hatRight = toWorld(rHead * 0.95, hatBaseY, 0);
+    const hatCenter = toWorld(0, hatBaseY, 0);
+
+    if (hatTip && hatLeft && hatRight && hatCenter) {
+      ctx.fillStyle = sm.hatColor;
+      ctx.beginPath();
+      ctx.moveTo(hatLeft.screenX, hatLeft.screenY);
+      ctx.lineTo(hatTip.screenX, hatTip.screenY);
+      ctx.lineTo(hatRight.screenX, hatRight.screenY);
+      ctx.closePath();
+      ctx.fill();
+
+      // Viền vành mũ & quả bông chóp mũ
+      ctx.strokeStyle = "#F2D06B";
+      ctx.lineWidth = Math.max(1.5, hatCenter.scale * 0.016 * s);
+      ctx.beginPath();
+      ctx.moveTo(hatLeft.screenX, hatLeft.screenY);
+      ctx.lineTo(hatRight.screenX, hatRight.screenY);
+      ctx.stroke();
+
+      ctx.fillStyle = "#F4F7FB";
+      ctx.beginPath();
+      ctx.arc(hatTip.screenX, hatTip.screenY, Math.max(1.6, hatTip.scale * 0.015 * s), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   function drawStarOverdrive(hit, time) {
     if (!hit) return;
     const pulse = 0.55 + 0.45 * Math.sin(time * 18);
@@ -925,7 +1415,9 @@ const AsciiTree3D = (() => {
     const renderList = [];
     const now = performance.now();
     const time = now * 0.001;
+    snowSwirl *= 0.988;
     const starOverdrive = now < starOverdriveUntil;
+    const starPulse = starOverdrive ? Math.sin(time * 18) : 0;
     const starProjection = project3D(0, 1.24, 0, cosY, sinY, cosX, sinX, fov);
     starScreenHit = starProjection
       ? { x: starProjection.screenX, y: starProjection.screenY, radius: Math.max(20, starProjection.scale * 0.24) }
@@ -933,27 +1425,47 @@ const AsciiTree3D = (() => {
 
     drawSnowGround(cosY, sinY, cosX, sinX, fov, time);
 
-    const backGifts = [];
-    const frontGifts = [];
+    const backProps = [];
+    const frontProps = [];
+
     for (const gift of giftBoxes3D) {
       const center = project3D(gift.x, gift.y + gift.size * 0.68, gift.z, cosY, sinY, cosX, sinX, fov);
       if (!center) {
         gift.screenHit = null;
-      } else if (center.zCam > cam.distance) {
-        backGifts.push({ gift, depth: center.zCam });
       } else {
-        frontGifts.push({ gift, depth: center.zCam });
+        const entry = { kind: "gift", gift, depth: center.zCam };
+        if (center.zCam > cam.distance) backProps.push(entry);
+        else frontProps.push(entry);
       }
     }
 
-    backGifts.sort((a, b) => b.depth - a.depth);
-    for (const item of backGifts) {
-      draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
+    for (const sm of snowmen3D) {
+      const state = getSnowmanState(sm, time);
+      const center = project3D(state.x, state.y + 0.16 * sm.scale, state.z, cosY, sinY, cosX, sinX, fov);
+      if (!center) continue;
+      const entry = { kind: "snowman", sm, state, depth: center.zCam };
+      if (center.zCam > cam.distance) backProps.push(entry);
+      else frontProps.push(entry);
+    }
+
+    backProps.sort((a, b) => b.depth - a.depth);
+    for (const item of backProps) {
+      if (item.kind === "gift") draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
+      else draw3DSnowman(item.sm, item.state, cosY, sinY, cosX, sinX, fov);
     }
 
     // 1. Tính toán vị trí tuyết 3D
     for (let i = 0; i < snowParticles.length; i++) {
       const p = snowParticles[i];
+      if (snowSwirl > 0.02) {
+        const angle = snowSwirl * 0.16;
+        const cosAngle = Math.cos(angle);
+        const sinAngle = Math.sin(angle);
+        const rotatedX = p.x * cosAngle - p.z * sinAngle;
+        p.z = p.z * cosAngle + p.x * sinAngle;
+        p.x = rotatedX;
+        p.y += snowSwirl * 0.028;
+      }
       p.y -= p.speedY;
       if (p.y < -1.2) {
         const angle = Math.random() * Math.PI * 2;
@@ -962,13 +1474,15 @@ const AsciiTree3D = (() => {
         p.z = Math.sin(angle) * radius;
         p.y = 2.2;
       }
-      const wx = p.x + Math.sin(time + p.driftPhase) * 0.15;
+
+      const driftAmplitude = 0.15 + snowSwirl * 0.12;
+      const wx = p.x + Math.sin(time + p.driftPhase) * driftAmplitude;
       if (wx * wx + p.z * p.z > ISLAND_RADIUS * ISLAND_RADIUS) continue;
 
       const proj = project3D(wx, p.y, p.z, cosY, sinY, cosX, sinX, fov);
       if (!proj) continue;
 
-      const alpha = Math.max(0.15, Math.min(0.85, 1.8 / proj.zCam));
+      const alpha = Math.max(0.15, Math.min(0.95, (1.8 / proj.zCam) * (1 + snowSwirl * 0.45)));
       renderList.push({
         x: proj.screenX,
         y: proj.screenY,
@@ -981,6 +1495,8 @@ const AsciiTree3D = (() => {
       });
     }
 
+    updateShootingStars(now, renderList, cosY, sinY, cosX, sinX, fov);
+
     // 2. Tính toán từng điểm của cây thông xoắn ốc 3D & đổ bóng chiều sâu
     // Nguồn sáng đặt lệch phía trước trên bên phải
     const lightDir = { x: 0.45, y: 0.65, z: 0.62 };
@@ -988,7 +1504,10 @@ const AsciiTree3D = (() => {
     for (let i = 0; i < treePoints.length; i++) {
       const pt = treePoints[i];
       const proj = project3D(pt.x, pt.y, pt.z, cosY, sinY, cosX, sinX, fov);
-      if (!proj) continue;
+      if (!proj) {
+        if (pt.type === "wish_star") pt.screenHit = null;
+        continue;
+      }
 
       // Xoay pháp tuyến theo góc Y của cây để ánh sáng đổ bóng động khi xoay
       const rnx = pt.nx * cosY - pt.nz * sinY;
@@ -998,26 +1517,34 @@ const AsciiTree3D = (() => {
       // Kết hợp ánh sáng bề mặt + độ sâu Z-buffer để chọn ký tự và màu
       const depthFactor = Math.max(0, Math.min(1, (cam.distance + 1.2 - proj.zCam) / 2.4));
       const lum = Math.max(0.05, Math.min(0.98, (dotLight + 1) * 0.35 + depthFactor * 0.45));
-      const blinkStep = (time * 0.45) % BLINK_POINT_COUNT;
-      const blinkDistance = Math.abs(pt.blinkIndex - blinkStep);
-      const wrappedBlinkDistance = Math.min(blinkDistance, BLINK_POINT_COUNT - blinkDistance);
-      const blinkPhase = pt.blinkIndex >= 0 && wrappedBlinkDistance < 1
-        ? 0.5 + 0.5 * Math.cos(wrappedBlinkDistance * Math.PI)
-        : 0;
-      const blinkHighlight = blinkEnabled && blinkPhase > 0;
+
+// Nháy LED luân phiên 3 nhóm đuổi nhau theo nhịp mượt mà
+      let ledGlow = 0;
+      if (blinkEnabled && pt.blinkIndex >= 0) {
+        const group = pt.blinkIndex % 3;
+        const wave = Math.sin(time * 4.2 - group * ((Math.PI * 2) / 3));
+        ledGlow = Math.max(0, wave); // 0 -> 1 mượt mà
+      }
 
       let char = ".";
       let color = "#025373";
       let glow = false;
       let sizeMult = 0.046;
       let shadowBlur = 0;
+      let pointAlpha = 1;
 
       if (pt.type === "star") {
-        char = starOverdrive ? (Math.sin(time * 18) > 0 ? "★" : "✦") : (lum > 0.55 ? "★" : "*");
+        char = starOverdrive ? (starPulse > 0 ? "★" : "✦") : (lum > 0.55 ? "★" : "*");
         color = "#F2D06B";
         glow = pt.starCore === true;
-        sizeMult = starOverdrive ? 0.058 * (1.25 + 0.18 * Math.sin(time * 18)) : 0.058;
+        sizeMult = starOverdrive ? 0.058 * (1.25 + 0.18 * starPulse) : 0.058;
         shadowBlur = pt.starCore ? (starOverdrive ? 42 : 10) : 0;
+      } else if (pt.type === "wish_star") {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 2.8 + pt.phase);
+        char = pulse > 0.52 ? "★" : "✦";
+        color = pulse > 0.5 ? "#F2D06B" : "#F29580";
+        sizeMult = 0.085 + pulse * 0.015;
+        pointAlpha = 0.72 + pulse * 0.28;
       } else if (pt.type === "ornament_coral") {
         char = "@";
         color = "#F29580";
@@ -1050,25 +1577,40 @@ const AsciiTree3D = (() => {
         }
       }
 
+      const pointSize = pt.type === "wish_star"
+        ? Math.max(14, Math.min(28, proj.scale * sizeMult))
+        : Math.max(8, Math.min(24, proj.scale * sizeMult));
       const point = {
         x: proj.screenX,
         y: proj.screenY,
         z: proj.zCam,
         char,
         color,
-        size: Math.max(8, Math.min(24, proj.scale * sizeMult)),
+        size: pointSize,
+        alpha: pointAlpha,
         glow,
         shadowBlur
       };
+      if (pt.type === "wish_star") {
+        pt.screenHit = proj.zCam < cam.distance + 0.3
+          ? {
+            x: proj.screenX,
+            y: proj.screenY,
+            radius: Math.max(14, pointSize * 0.85),
+            z: proj.zCam
+          }
+          : null;
+      }
       renderList.push(point);
-      if (blinkHighlight) {
+      if (ledGlow > 0.08) {
         renderList.push({
-          ...point,
-          color: pt.blinkIndex % 2 === 0 ? "#F2D06B" : "#F4F7FB",
-          size: point.size * (1 + blinkPhase * 0.22),
-          glow: false,
-          shadowBlur: 0,
-          alpha: blinkPhase
+          x: proj.screenX,
+          y: proj.screenY,
+          z: proj.zCam - 0.001,
+          isLedBulb: true,
+          color: pt.blinkIndex % 2 === 0 ? "#F29580" : "#F2D06B",
+          size: point.size * (0.95 + ledGlow * 0.55),
+          alpha: ledGlow
         });
       }
     }
@@ -1081,9 +1623,28 @@ const AsciiTree3D = (() => {
 
     for (let i = 0; i < renderList.length; i++) {
       const item = renderList[i];
+      ctx.globalAlpha = item.alpha === undefined ? 1 : item.alpha;
+
+      if (item.isLedBulb) {
+        ctx.shadowBlur = 0;
+        // Quầng sáng LED bên ngoài
+        ctx.fillStyle = item.color;
+        ctx.globalAlpha = item.alpha * 0.7;
+        ctx.beginPath();
+        ctx.arc(item.x, item.y, item.size * 1.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Nhân bóng LED sáng rực bên trong
+        ctx.globalAlpha = item.alpha;
+        ctx.fillStyle = "#F4F7FB";
+        ctx.beginPath();
+        ctx.arc(item.x, item.y, item.size * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+        continue;
+      }
+
       ctx.font = `600 ${item.size.toFixed(1)}px "SF Mono", "Fira Code", Consolas, monospace`;
       ctx.fillStyle = item.color;
-      ctx.globalAlpha = item.alpha === undefined ? 1 : item.alpha;
       if (item.glow) {
         ctx.shadowColor = item.color;
         ctx.shadowBlur = item.shadowBlur || 10;
@@ -1096,11 +1657,13 @@ const AsciiTree3D = (() => {
 
     if (starOverdrive) drawStarOverdrive(starScreenHit, time);
 
-    frontGifts.sort((a, b) => b.depth - a.depth);
-    for (const item of frontGifts) {
-      draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
+    frontProps.sort((a, b) => b.depth - a.depth);
+    for (const item of frontProps) {
+      if (item.kind === "gift") draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
+      else draw3DSnowman(item.sm, item.state, cosY, sinY, cosX, sinX, fov);
     }
 
+    drawWishRings(now, cosY, sinY, cosX, sinX, fov);
     requestAnimationFrame(render);
   }
 
@@ -1110,6 +1673,11 @@ const AsciiTree3D = (() => {
       const distance = Math.hypot(x - starScreenHit.x, y - starScreenHit.y);
       if (distance <= starScreenHit.radius) return { type: "star" };
     }
+
+    const wishHits = wishStars
+      .filter((wish) => wish.screenHit && Math.hypot(x - wish.screenHit.x, y - wish.screenHit.y) <= wish.screenHit.radius)
+      .sort((a, b) => a.screenHit.z - b.screenHit.z);
+    if (wishHits.length) return { type: "wish", wish: wishHits[0] };
 
     const hits = giftBoxes3D
       .filter((gift) => gift.screenHit && Math.hypot(x - gift.screenHit.x, y - gift.screenHit.y) <= gift.screenHit.radius)
@@ -1127,6 +1695,8 @@ const AsciiTree3D = (() => {
     if (!hit) return;
     if (hit.type === "star") {
       starOverdriveUntil = performance.now() + 3000;
+    } else if (hit.type === "wish") {
+      showGiftMessage(hit.wish.sender, hit.wish.wishText);
     } else if (hit.gift.type === "public") {
       showGiftMessage("", hit.gift.publicMessage);
     } else {
@@ -1135,6 +1705,36 @@ const AsciiTree3D = (() => {
   }
 
   function bindInteractions() {
+    window.addEventListener("keydown", (event) => {
+      if (event.code !== "Space" || event.repeat) return;
+      if (gateScreen.style.display !== "none" || !giftModal.classList.contains("hidden")) return;
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+      event.preventDefault();
+      triggerSnowSwirl();
+    });
+
+    window.addEventListener("devicemotion", (event) => {
+      const acceleration = event.accelerationIncludingGravity || event.acceleration;
+      if (!acceleration || acceleration.x === null || acceleration.y === null || acceleration.z === null) {
+        lastMotionSample = null;
+        return;
+      }
+
+      const sample = [acceleration.x, acceleration.y, acceleration.z];
+      if (lastMotionSample) {
+        const variation = sample.reduce(
+          (total, value, index) => total + Math.abs(value - lastMotionSample[index]),
+          0
+        );
+        const now = performance.now();
+        if (variation > 22 && now - lastMotionTrigger >= 900) {
+          lastMotionTrigger = now;
+          triggerSnowSwirl();
+        }
+      }
+      lastMotionSample = sample;
+    });
+
     // Chuột kéo xoay
     canvas.addEventListener("mousedown", (e) => {
       cam.isDragging = true;
@@ -1222,14 +1822,16 @@ const AsciiTree3D = (() => {
       cam.pinchDist = 0;
     });
 
-    blinkButton.addEventListener("click", () => {
-      blinkEnabled = !blinkEnabled;
-      blinkButton.setAttribute("aria-pressed", String(blinkEnabled));
-      blinkButton.setAttribute("aria-label", blinkEnabled ? "Tắt đèn nhấp nháy" : "Bật đèn nhấp nháy");
-      blinkButton.title = blinkEnabled ? "Tắt đèn nhấp nháy" : "Bật đèn nhấp nháy";
-      blinkButton.classList.toggle("active", blinkEnabled);
-      blinkButton.textContent = blinkEnabled ? "✧" : "✦";
-    });
+    if (blinkButton) {
+      blinkButton.addEventListener("click", () => {
+        blinkEnabled = !blinkEnabled;
+        blinkButton.setAttribute("aria-pressed", String(blinkEnabled));
+        blinkButton.setAttribute("aria-label", blinkEnabled ? "Tắt đèn nhấp nháy" : "Bật đèn nhấp nháy");
+        blinkButton.title = blinkEnabled ? "Tắt đèn nhấp nháy" : "Bật đèn nhấp nháy";
+        blinkButton.classList.toggle("active", blinkEnabled);
+        blinkButton.textContent = blinkEnabled ? "✧" : "✦";
+      });
+    }
 
     // Nút điều khiển tiến/lùi trên màn hình
     document.getElementById("btn-zoom-in").addEventListener("click", () => {
@@ -1247,12 +1849,13 @@ const AsciiTree3D = (() => {
   function init() {
     resize();
     buildSpiralTree();
+    restoreWishStars();
     buildSnow();
     bindInteractions();
     window.addEventListener("resize", resize);
     requestAnimationFrame(render);
   }
-  return { init };
+  return { init, launchWishStar };
 })();
 
 function launchTreeScene() {

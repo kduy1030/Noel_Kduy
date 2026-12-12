@@ -260,6 +260,23 @@ html, body {
   transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+.vol-bar-track {
+  width: 46px;
+  height: 6px;
+  background-color: var(--bg-deep);
+  border-radius: 99px;
+  overflow: hidden;
+  border: 1px solid var(--border-teal);
+}
+
+.vol-bar-fill {
+  width: 60%;
+  height: 100%;
+  background-color: var(--accent-gold);
+  border-radius: 99px;
+  transition: width 0.2s ease;
+}
+
 /* Nút tắt âm: khung vuông bo góc */
 .btn-square {
   border-radius: 9px;
@@ -403,7 +420,8 @@ html, body {
   font-size: 0.9rem;
 }
 
-.gift-form input {
+.gift-form input,
+.gift-form textarea {
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
@@ -417,9 +435,22 @@ html, body {
   touch-action: auto;
 }
 
-.gift-form input:focus {
+.gift-form textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+.gift-form input:focus,
+.gift-form textarea:focus {
   border-color: var(--accent-gold);
   box-shadow: 0 0 0 2px rgba(242, 208, 107, 0.18);
+}
+
+.wish-char-count {
+  margin-top: -6px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  text-align: right;
 }
 
 .gift-form-status {
