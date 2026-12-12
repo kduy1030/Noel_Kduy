@@ -406,27 +406,6 @@ function renderDots(state = "normal") {
   });
 }
 
-function launchTreeSceneWithMotionPermission() {
-  const motionEvent = window.DeviceMotionEvent;
-  if (!motionEvent || typeof motionEvent.requestPermission !== "function") {
-    launchTreeScene();
-    return;
-  }
-
-  try {
-    motionEvent.requestPermission().then(
-      () => launchTreeScene(),
-      (error) => {
-        console.warn("Không thể xin quyền cảm biến chuyển động:", error);
-        launchTreeScene();
-      }
-    );
-  } catch (error) {
-    console.warn("Không thể xin quyền cảm biến chuyển động:", error);
-    launchTreeScene();
-  }
-}
-
 function handleDigit(digit) {
   if (isLockedInput || currentPin.length >= 4) return;
   currentPin += digit;
@@ -438,7 +417,23 @@ function handleDigit(digit) {
       isLockedInput = true;
       gateStatus.style.color = "#F2D06B";
       gateStatus.textContent = "Đã mở khóa ✦";
-      launchTreeSceneWithMotionPermission();
+      const motionEvent = window.DeviceMotionEvent;
+      if (motionEvent && typeof motionEvent.requestPermission === "function") {
+        try {
+          Promise.resolve(motionEvent.requestPermission()).then(
+            () => launchTreeScene(),
+            (error) => {
+              console.warn("Không thể xin quyền cảm biến chuyển động:", error);
+              launchTreeScene();
+            }
+          );
+        } catch (error) {
+          console.warn("Không thể xin quyền cảm biến chuyển động:", error);
+          launchTreeScene();
+        }
+      } else {
+        launchTreeScene();
+      }
       AudioController.start();
     } else {
       isLockedInput = true;
@@ -504,10 +499,12 @@ const AsciiTree3D = (() => {
   let blinkEnabled = false;
   let snowSwirl = 0;
   let lastMotionSample = null;
+  let lastMotionSource = null;
   let lastMotionTrigger = -Infinity;
   let starOverdriveUntil = 0;
   let starScreenHit = null;
   let pointerDown = null;
+  let lastTouchTime = -Infinity;
 
   // Tham số Camera 3D (Xoay + Tiến/Lùi)
   const cam = {
@@ -1054,7 +1051,7 @@ const AsciiTree3D = (() => {
     gift.screenHit = {
       x: center.screenX,
       y: center.screenY,
-      radius: Math.max(14, center.scale * half * 1.65),
+      radius: Math.max(width <= 480 ? 24 : 14, center.scale * half * 1.65),
       z: center.zCam
     };
 
@@ -1421,7 +1418,12 @@ const AsciiTree3D = (() => {
     const starPulse = starOverdrive ? Math.sin(time * 18) : 0;
     const starProjection = project3D(0, 1.24, 0, cosY, sinY, cosX, sinX, fov);
     starScreenHit = starProjection
-      ? { x: starProjection.screenX, y: starProjection.screenY, radius: Math.max(20, starProjection.scale * 0.24) }
+      ? {
+        x: starProjection.screenX,
+        y: starProjection.screenY,
+        radius: Math.max(width <= 480 ? 30 : 20, starProjection.scale * 0.24),
+        z: starProjection.zCam
+      }
       : null;
 
     drawSnowGround(cosY, sinY, cosX, sinX, fov, time);
@@ -1600,7 +1602,7 @@ const AsciiTree3D = (() => {
           ? {
             x: proj.screenX,
             y: proj.screenY,
-            radius: Math.max(14, pointSize * 0.85),
+            radius: Math.max(width <= 480 ? 26 : 14, pointSize * 0.85),
             z: proj.zCam
           }
           : null;
@@ -1702,20 +1704,32 @@ const AsciiTree3D = (() => {
 
   // --- SỰ KIỆN TƯƠNG TÁC CHUỘT & CẢM ỨNG (XOAY + TIẾN/LÙI PHÓNG TO THU NHỎ) ---
   function findCanvasHit(x, y) {
+    const hits = [];
     if (starScreenHit) {
       const distance = Math.hypot(x - starScreenHit.x, y - starScreenHit.y);
-      if (distance <= starScreenHit.radius) return { type: "star" };
+      if (distance <= starScreenHit.radius) {
+        hits.push({ type: "star", distance, z: starScreenHit.z });
+      }
     }
 
-    const wishHits = wishStars
-      .filter((wish) => wish.screenHit && Math.hypot(x - wish.screenHit.x, y - wish.screenHit.y) <= wish.screenHit.radius)
-      .sort((a, b) => a.screenHit.z - b.screenHit.z);
-    if (wishHits.length) return { type: "wish", wish: wishHits[0] };
+    for (const wish of wishStars) {
+      if (!wish.screenHit) continue;
+      const distance = Math.hypot(x - wish.screenHit.x, y - wish.screenHit.y);
+      if (distance <= wish.screenHit.radius) {
+        hits.push({ type: "wish", wish, distance, z: wish.screenHit.z });
+      }
+    }
 
-    const hits = giftBoxes3D
-      .filter((gift) => gift.screenHit && Math.hypot(x - gift.screenHit.x, y - gift.screenHit.y) <= gift.screenHit.radius)
-      .sort((a, b) => a.screenHit.z - b.screenHit.z);
-    return hits.length ? { type: "gift", gift: hits[0] } : null;
+    for (const gift of giftBoxes3D) {
+      if (!gift.screenHit) continue;
+      const distance = Math.hypot(x - gift.screenHit.x, y - gift.screenHit.y);
+      if (distance <= gift.screenHit.radius) {
+        hits.push({ type: "gift", gift, distance, z: gift.screenHit.z });
+      }
+    }
+
+    hits.sort((a, b) => a.z - b.z || a.distance - b.distance);
+    return hits.length ? hits[0] : null;
   }
 
   function updateCanvasCursor(x, y) {
@@ -1746,30 +1760,44 @@ const AsciiTree3D = (() => {
       triggerSnowSwirl();
     });
 
+    const isValidAcceleration = (acceleration) => (
+      acceleration &&
+      Number.isFinite(acceleration.x) &&
+      Number.isFinite(acceleration.y) &&
+      Number.isFinite(acceleration.z)
+    );
+
     window.addEventListener("devicemotion", (event) => {
-      const acceleration = event.accelerationIncludingGravity || event.acceleration;
-      if (!acceleration || acceleration.x === null || acceleration.y === null || acceleration.z === null) {
+      const useLinearAcceleration = isValidAcceleration(event.acceleration);
+      const acceleration = useLinearAcceleration
+        ? event.acceleration
+        : event.accelerationIncludingGravity;
+      if (!isValidAcceleration(acceleration)) {
         lastMotionSample = null;
+        lastMotionSource = null;
         return;
       }
 
+      const source = useLinearAcceleration ? "linear" : "gravity";
       const sample = [acceleration.x, acceleration.y, acceleration.z];
-      if (lastMotionSample) {
-        const variation = sample.reduce(
-          (total, value, index) => total + Math.abs(value - lastMotionSample[index]),
-          0
-        );
+      if (lastMotionSample && lastMotionSource === source) {
+        const variation = Math.abs(sample[0] - lastMotionSample[0])
+          + Math.abs(sample[1] - lastMotionSample[1])
+          + Math.abs(sample[2] - lastMotionSample[2]);
         const now = performance.now();
-        if (variation > 22 && now - lastMotionTrigger >= 900) {
+        const threshold = useLinearAcceleration ? 12 : 18;
+        if (variation > threshold && now - lastMotionTrigger >= 700) {
           lastMotionTrigger = now;
           triggerSnowSwirl();
         }
       }
       lastMotionSample = sample;
+      lastMotionSource = source;
     });
 
     // Chuột kéo xoay
     canvas.addEventListener("mousedown", (e) => {
+      if (performance.now() - lastTouchTime < 700) return;
       cam.isDragging = true;
       cam.lastX = e.clientX;
       cam.lastY = e.clientY;
@@ -1789,6 +1817,11 @@ const AsciiTree3D = (() => {
     });
 
     window.addEventListener("mouseup", (e) => {
+      if (performance.now() - lastTouchTime < 700) {
+        pointerDown = null;
+        cam.isDragging = false;
+        return;
+      }
       const clickDistance = pointerDown ? Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) : Infinity;
       if (pointerDown && clickDistance < 8) activateCanvasHit(e.clientX, e.clientY);
       pointerDown = null;
@@ -1839,11 +1872,12 @@ const AsciiTree3D = (() => {
     }, { passive: true });
 
     canvas.addEventListener("touchend", (e) => {
-      const touch = e.changedTouches[0];
+      const touch = e.changedTouches && e.changedTouches[0];
       const clickDistance = pointerDown && touch
         ? Math.hypot(touch.clientX - pointerDown.x, touch.clientY - pointerDown.y)
         : Infinity;
-      if (pointerDown && clickDistance < 8) activateCanvasHit(touch.clientX, touch.clientY);
+      lastTouchTime = performance.now();
+      if (pointerDown && touch && clickDistance < 14) activateCanvasHit(touch.clientX, touch.clientY);
       pointerDown = null;
       cam.isDragging = false;
       cam.pinchDist = 0;
@@ -1870,6 +1904,7 @@ const AsciiTree3D = (() => {
     document.getElementById("btn-zoom-in").addEventListener("click", () => {
       cam.targetDist = Math.max(1.8, cam.targetDist - 0.55);
     });
+    document.getElementById("btn-snow-swirl").addEventListener("click", triggerSnowSwirl);
     document.getElementById("btn-zoom-out").addEventListener("click", () => {
       cam.targetDist = Math.min(8.5, cam.targetDist + 0.55);
     });

@@ -23,7 +23,6 @@ html, body {
   font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
   overflow: hidden;
   user-select: none;
-  touch-action: none;
 }
 
 /* --- BƯỚC 1: MÀN HÌNH KHÓA BÀN PHÍM SỐ TRÒN --- */
@@ -202,6 +201,7 @@ html, body {
   width: 100%;
   height: 100%;
   cursor: grab;
+  touch-action: none;
 }
 
 #ascii-canvas:active {
@@ -245,6 +245,9 @@ html, body {
 .hud-btn {
   width: 34px;
   height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  flex: 0 0 34px;
   border: 1.5px solid var(--border-teal);
   background-color: rgba(2, 51, 115, 0.85);
   color: var(--accent-gold);
@@ -258,6 +261,7 @@ html, body {
   backdrop-filter: blur(4px);
   box-shadow: 0 4px 12px rgba(1, 14, 34, 0.45);
   transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  touch-action: manipulation;
 }
 
 .vol-bar-track {
@@ -347,6 +351,31 @@ html, body {
   }
 }
 
+@media (max-width: 420px) {
+  .hud-top {
+    left: 8px;
+    right: 8px;
+  }
+
+  .hud-controls {
+    gap: 6px;
+  }
+
+  .audio-control {
+    gap: 4px;
+  }
+
+  .vol-bar-track {
+    width: 28px;
+  }
+}
+
+@media (max-width: 379px) {
+  .vol-bar-track {
+    display: none;
+  }
+}
+
 .gift-modal {
   position: fixed;
   inset: 0;
@@ -366,8 +395,10 @@ html, body {
 .gift-card {
   position: relative;
   width: min(100%, 440px);
-  max-height: min(80vh, 620px);
+  max-height: min(85vh, 620px);
+  max-height: min(85dvh, 620px);
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
   padding: 32px 26px 26px;
   border: 1px solid var(--border-teal);
   border-radius: 16px;
@@ -375,7 +406,9 @@ html, body {
   box-shadow: 0 24px 70px rgba(1, 12, 30, 0.7);
   color: var(--text-light);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  touch-action: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: manipulation;
 }
 
 .gift-modal-close {
@@ -432,7 +465,8 @@ html, body {
   color: var(--text-light);
   font: inherit;
   user-select: text;
-  touch-action: auto;
+  -webkit-user-select: text;
+  touch-action: manipulation;
 }
 
 .gift-form textarea {
@@ -491,5 +525,10 @@ html, body {
 
   .gift-card {
     padding: 30px 20px 22px;
+  }
+
+  .gift-form input,
+  .gift-form textarea {
+    font-size: 16px;
   }
 }
