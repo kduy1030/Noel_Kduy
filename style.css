@@ -192,6 +192,45 @@ html, body {
   opacity: 1;
 }
 
+.hud-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+
+.hud-hidden * {
+  pointer-events: none !important;
+}
+
+.hud-top,
+.camera-controls {
+  transition: opacity 0.6s ease;
+}
+
+.intro-instruction {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: clamp(24px, 6vh, 52px);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  color: #8FAEC9;
+  font-size: clamp(0.72rem, 2.6vw, 0.92rem);
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-shadow: 0 0 14px rgba(143, 174, 201, 0.35);
+  transform: translateX(-50%);
+  animation: introBreath 2.4s ease-in-out infinite;
+  transition: opacity 0.45s ease;
+  pointer-events: none;
+}
+
+.intro-instruction-hidden {
+  opacity: 0;
+  visibility: hidden;
+  animation: none;
+}
+
 .hidden {
   display: none;
 }
@@ -326,6 +365,11 @@ html, body {
   40%, 60% { transform: translateX(7px); }
 }
 
+@keyframes introBreath {
+  0%, 100% { opacity: 0.58; }
+  50% { opacity: 1; }
+}
+
 @media (max-width: 480px) {
   .hud-badge {
     display: none;
@@ -440,6 +484,37 @@ html, body {
   margin-bottom: 10px;
   color: var(--accent-gold);
   font-weight: 700;
+}
+
+.delete-wish-btn {
+  min-height: 40px;
+  margin-top: 20px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent-coral);
+  border-radius: 8px;
+  background: rgba(2, 51, 115, 0.55);
+  color: var(--accent-coral);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.delete-wish-btn:hover,
+.delete-wish-btn:focus-visible {
+  background: rgba(242, 149, 128, 0.12);
+  outline: none;
+}
+
+.delete-wish-btn:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.delete-wish-status {
+  min-height: 20px;
+  margin-top: 8px;
+  color: var(--accent-coral);
+  font-size: 0.85rem;
 }
 
 .gift-form {

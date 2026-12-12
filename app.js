@@ -8,15 +8,17 @@ const mainStage = document.getElementById("main-stage");
 const giftModal = document.getElementById("gift-modal");
 const giftModalTitle = document.getElementById("gift-modal-title");
 const giftModalContent = document.getElementById("gift-modal-content");
+let modalOpenedAt = -Infinity;
+let wishDeleteConfirmTimer = null;
 
 const SECRET_WISHES = [
   {
-    iv: "WvhUZSg2w3UEYeJk",
-    ciphertext: "tBcJ7eGcYyJiYlEy3S/meKApWEBr15YQqpFpd1BNE0uTk1Iee2VGiKZOjNsdGpD8GiVC7crzUfpOWc6dnlaac6gx6wm7haCfSfbNGyODmvDFFPCgCgt2iSkHXOuxTae/+ljjZc9a4QfJ9v5OkYdE/MEzrxjoOKxoGYMshE/b3uzLuSlpG00G17lEDIpjvoPTjszrANT5xtjBxYVtve5r/YM/hS+8aUJgZawzsN3eejMC7+bAVt94/PZj3KLyR+JFGKM="
+    "iv": "dmjBp3+7zN4BNQpD",
+    "ciphertext": "VY3oTIDxijj2zJac9wScgyA3ko+ORY8/InsN70TUz85RGK/yAjHqS0OR6dv8KtES+UFWILcIWA=="
   },
   {
-    iv: "H6lCE2xgnForgCpJ",
-    ciphertext: "yxfDw65PyxfRcmAaA2AZfrglXs3s4g6hw9OD3w8VV37uWrLL8+JMOv5GQF9BDBTUd+hRwsoYQZkPqV/VF4dvH36zgnnBjJL0YzFIUvZG+6mmwCtqHoPPhJQuJUM65whg0W+mDxH0/SokE5FeiPBS0BvNSWaHszOF11xOp3gNar7nmNgywK6Dw31ekKzKHdBzJsvPCacAbf5OTpsk"
+    "iv": "UEVaPvd9b+iKh0HJ",
+    "ciphertext": "7wumqt0/YMsRtf73Kpq+mfQNAJNbV4HDpsF/OsKrzASOkCEZGe5Enym1jghgR5hBh0rGcP9eFjhMiNEpx70aJXdQKzGy0JePlEkg7utUqBGtP1QZDhgWJiykxrF4lXrfFaYOIsg+MV6kse27leivGDLwVP/KtZESp37fj6/JcHNTEFTav8yhHMAl4JUClg=="
   },
   {
     iv: "Rq7jCBCML/sGRAHp",
@@ -63,25 +65,30 @@ window.createEncryptedGift = async (name, password, message) => {
 };
 
 function openGiftModal(title, contentBuilder) {
+  clearTimeout(wishDeleteConfirmTimer);
+  wishDeleteConfirmTimer = null;
   giftModalTitle.textContent = title;
   giftModalContent.replaceChildren();
   contentBuilder(giftModalContent);
+  modalOpenedAt = performance.now();
   giftModal.classList.remove("hidden");
   document.getElementById("gift-modal-close").focus();
 }
 
 function closeGiftModal() {
+  clearTimeout(wishDeleteConfirmTimer);
+  wishDeleteConfirmTimer = null;
   giftModal.classList.add("hidden");
   giftModalContent.replaceChildren();
   document.getElementById("ascii-canvas").focus({ preventScroll: true });
 }
 
-function showGiftMessage(name, message) {
+function showGiftMessage(name, message, wishId = null) {
   openGiftModal("Merry Christmas", (container) => {
     if (name) {
       const greeting = document.createElement("p");
       greeting.className = "gift-greeting";
-      greeting.textContent = `Gửi ${name},`;
+      greeting.textContent = `From ${name},`;
       container.appendChild(greeting);
     }
 
@@ -89,6 +96,51 @@ function showGiftMessage(name, message) {
     body.className = "gift-message";
     body.textContent = message;
     container.appendChild(body);
+
+    if (wishId !== null) {
+      const deleteButton = document.createElement("button");
+      deleteButton.id = "delete-wish-btn";
+      deleteButton.className = "delete-wish-btn";
+      deleteButton.type = "button";
+      deleteButton.textContent = "Xóa điều ước";
+      const status = document.createElement("p");
+      status.className = "delete-wish-status";
+      status.setAttribute("aria-live", "polite");
+
+      deleteButton.addEventListener("click", () => {
+        if (performance.now() - modalOpenedAt < 700) return;
+
+        if (deleteButton.dataset.confirming !== "true") {
+          deleteButton.dataset.confirming = "true";
+          deleteButton.textContent = "Xác nhận xóa?";
+          clearTimeout(wishDeleteConfirmTimer);
+          wishDeleteConfirmTimer = setTimeout(() => {
+            deleteButton.dataset.confirming = "false";
+            deleteButton.textContent = "Xóa điều ước";
+            wishDeleteConfirmTimer = null;
+          }, 3000);
+          return;
+        }
+
+        clearTimeout(wishDeleteConfirmTimer);
+        wishDeleteConfirmTimer = null;
+        deleteButton.disabled = true;
+        try {
+          if (!AsciiTree3D.deleteWish(wishId)) {
+            throw new Error("Không tìm thấy điều ước cần xóa.");
+          }
+          closeGiftModal();
+        } catch (error) {
+          console.warn("Không thể xóa điều ước:", error);
+          status.textContent = "Chưa thể xóa điều ước. Vui lòng thử lại.";
+          deleteButton.disabled = false;
+          deleteButton.dataset.confirming = "false";
+          deleteButton.textContent = "Xóa điều ước";
+        }
+      });
+
+      container.append(deleteButton, status);
+    }
   });
 }
 
@@ -491,6 +543,7 @@ const AsciiTree3D = (() => {
   const canvas = document.getElementById("ascii-canvas");
   const ctx = canvas.getContext("2d");
   const blinkButton = document.getElementById("btn-blink");
+  const introInstruction = document.getElementById("intro-instruction");
   const ISLAND_RADIUS = 2.15;
 
   let width = 0;
@@ -498,6 +551,14 @@ const AsciiTree3D = (() => {
   let dpr = 1;
   let blinkEnabled = false;
   let snowSwirl = 0;
+  let introState = "DRIFTING";
+  let introTimer = 0;
+  let introProgress = 0;
+  let hudRevealed = false;
+  let introScale = 1;
+  let introRotationCos = 1;
+  let introRotationSin = 0;
+  let introRotation = 0;
   let lastMotionSample = null;
   let lastMotionSource = null;
   let lastMotionTrigger = -Infinity;
@@ -528,6 +589,7 @@ const AsciiTree3D = (() => {
   const shootingStars = [];
   const wishRings = [];
   const WISH_STORAGE_KEY = "xmas_ascii_wishes_v1";
+  let nextWishId = 0;
   const SHOOTING_STAR_TRAIL_CHARS = ["✦", "*", "+", "·"];
   const WISH_COMET_TRAIL_COUNT = 7;
   // Bốn cụm đôi xen kẽ hai hộp đơn quanh chân cây.
@@ -571,7 +633,23 @@ const AsciiTree3D = (() => {
         console.warn("Một số điều ước đã lưu không hợp lệ và sẽ bị bỏ qua.");
       }
 
+      const seenIds = new Set();
+      let idsChanged = false;
       validWishes.forEach((wish, index) => {
+        let id = wish.id === undefined || wish.id === null ? "" : String(wish.id);
+        if (!id || seenIds.has(id)) {
+          id = `wish-${wish.createdAt}-${index}`;
+          let suffix = 1;
+          while (seenIds.has(id)) {
+            id = `wish-${wish.createdAt}-${index}-${suffix}`;
+            suffix++;
+          }
+          wish.id = id;
+          idsChanged = true;
+        } else {
+          wish.id = id;
+        }
+        seenIds.add(id);
         const point = {
           ...wish,
           type: "wish_star",
@@ -584,13 +662,15 @@ const AsciiTree3D = (() => {
         wishStars.push(point);
         treePoints.push(point);
       });
+      if (idsChanged) persistWishStars();
     } catch (error) {
       console.warn("Không thể tải các điều ước đã lưu:", error);
     }
   }
 
   function persistWishStars() {
-    const savedWishes = wishStars.map(({ sender, wishText, x, y, z, createdAt }) => ({
+    const savedWishes = wishStars.map(({ id, sender, wishText, x, y, z, createdAt }) => ({
+      id,
       sender,
       wishText,
       x,
@@ -620,6 +700,38 @@ const AsciiTree3D = (() => {
     treePoints.push(point);
     wishRings.push({ x: point.x, y: point.y, z: point.z, startedAt: performance.now() });
     persistWishStars();
+  }
+
+  function createWishId() {
+    let id;
+    do {
+      id = `wish-${Date.now()}-${nextWishId++}`;
+    } while (wishStars.some((wish) => wish.id === id) || shootingStars.some((star) => star.wish.id === id));
+    return id;
+  }
+
+  function deleteWish(id) {
+    const remainingWishes = wishStars.filter((wish) => wish.id !== id);
+    if (remainingWishes.length === wishStars.length) return false;
+
+    const savedWishes = remainingWishes.map(({ id: wishId, sender, wishText, x, y, z, createdAt }) => ({
+      id: wishId,
+      sender,
+      wishText,
+      x,
+      y,
+      z,
+      createdAt
+    }));
+    window.localStorage.setItem(WISH_STORAGE_KEY, JSON.stringify(savedWishes));
+
+    for (let i = wishStars.length - 1; i >= 0; i--) {
+      if (wishStars[i].id === id) wishStars.splice(i, 1);
+    }
+    for (let i = treePoints.length - 1; i >= 0; i--) {
+      if (treePoints[i].type === "wish_star" && treePoints[i].id === id) treePoints.splice(i, 1);
+    }
+    return true;
   }
 
   function updateShootingStars(now, renderList, cosY, sinY, cosX, sinX, fov) {
@@ -825,14 +937,15 @@ const AsciiTree3D = (() => {
 
   function buildSnow() {
     snowParticles.length = 0;
-    const count = 300;
+    const count = 500;
     const snowChars = [".", "*", "+", "❄", "·"];
+    const viewRadius = getIntroSnowRadius();
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const radius = ISLAND_RADIUS * Math.sqrt(Math.random());
+      const radius = viewRadius * Math.sqrt(Math.random());
       snowParticles.push({
         x: Math.cos(angle) * radius,
-        y: -1.15 + Math.random() * 3.4,
+        y: -2.8 + Math.random() * 5.8,
         z: Math.sin(angle) * radius,
         speedY: 0.004 + Math.random() * 0.008,
         driftPhase: Math.random() * Math.PI * 2,
@@ -841,7 +954,75 @@ const AsciiTree3D = (() => {
     }
   }
 
+  function getIntroSnowRadius() {
+    const fov = Math.max(1, Math.min(width * 0.85, height * 0.68));
+    return Math.max(3.2, cam.distance * Math.max(width, height) / fov * 0.72);
+  }
+
+  function beginVortex() {
+    if (introState !== "DRIFTING") return;
+    introState = "VORTEX";
+    introTimer = performance.now();
+    introProgress = 0;
+    if (introInstruction) introInstruction.classList.add("intro-instruction-hidden");
+    for (const particle of snowParticles) {
+      particle.vortexStartX = particle.x;
+      particle.vortexStartY = particle.y;
+      particle.vortexStartZ = particle.z;
+      particle.vortexAngle = Math.atan2(particle.z, particle.x);
+      particle.vortexRadius = Math.hypot(particle.x, particle.z);
+    }
+  }
+
+  function beginBlooming(now) {
+    introState = "BLOOMING";
+    introTimer = now;
+    introProgress = 0;
+    for (const particle of snowParticles) {
+      const angle = particle.vortexAngle;
+      const radius = ISLAND_RADIUS * Math.sqrt(Math.random());
+      particle.bloomTargetX = Math.cos(angle) * radius;
+      particle.bloomTargetY = -1.15 + Math.random() * 3.4;
+      particle.bloomTargetZ = Math.sin(angle) * radius;
+    }
+  }
+
+  function easeOutBack(value) {
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    return 1 + c3 * Math.pow(value - 1, 3) + c1 * Math.pow(value - 1, 2);
+  }
+
+  function updateIntro(now) {
+    if (introState === "VORTEX") {
+      introProgress = Math.min(1, (now - introTimer) / 1200);
+      const eased = introProgress * introProgress * (3 - 2 * introProgress);
+      for (const particle of snowParticles) {
+        const radius = particle.vortexRadius * (1 - eased);
+        const angle = particle.vortexAngle + eased * Math.PI * 5;
+        particle.x = Math.cos(angle) * radius;
+        particle.z = Math.sin(angle) * radius;
+        particle.y = 0.15 + (particle.vortexStartY - 0.15) * (1 - eased);
+      }
+      if (introProgress >= 1) beginBlooming(now);
+    } else if (introState === "BLOOMING") {
+      introProgress = Math.min(1, (now - introTimer) / 1200);
+      const progress = introProgress;
+      for (const particle of snowParticles) {
+        particle.x = particle.bloomTargetX * progress;
+        particle.y = 0.15 + (particle.bloomTargetY - 0.15) * progress;
+        particle.z = particle.bloomTargetZ * progress;
+      }
+      if (introProgress >= 1) introState = "ACTIVE";
+    }
+  }
+
+  function getBloomProgress(start, index, stagger) {
+    return Math.max(0, Math.min(1, (introProgress - start - index * stagger) / (1 - start - index * stagger)));
+  }
+
   function triggerSnowSwirl() {
+    if (introState !== "ACTIVE") return;
     snowSwirl = 1.0;
     for (const particle of snowParticles) {
       if (particle.y < 0.15 && Math.random() < 0.65) {
@@ -861,6 +1042,7 @@ const AsciiTree3D = (() => {
     const targetAngle = t * 5.5 * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
     const targetRadius = treeRadius + 0.11;
     const wish = {
+      id: createWishId(),
       sender: sender.trim() || "Một người bạn",
       wishText: text,
       x: Math.cos(targetAngle) * targetRadius,
@@ -890,10 +1072,27 @@ const AsciiTree3D = (() => {
     canvas.width = width * dpr;
     canvas.height = height * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (introState === "DRIFTING") {
+      const radius = getIntroSnowRadius();
+      for (const particle of snowParticles) {
+        const angle = Math.random() * Math.PI * 2;
+        const particleRadius = radius * Math.sqrt(Math.random());
+        particle.x = Math.cos(angle) * particleRadius;
+        particle.z = Math.sin(angle) * particleRadius;
+      }
+    }
   }
 
   // Phép chiếu 3D -> 2D với Z-depth
   function project3D(x, y, z, cosY, sinY, cosX, sinX, fov) {
+    if (introState === "BLOOMING" || (introState === "ACTIVE" && introRotation !== 0)) {
+      const localX = x;
+      const localZ = z;
+      x = (localX * introRotationCos - localZ * introRotationSin) * introScale;
+      z = (localZ * introRotationCos + localX * introRotationSin) * introScale;
+      y = 0.15 + (y - 0.15) * introScale;
+    }
+
     // Xoay quanh trục Y
     const x1 = x * cosY - z * sinY;
     const z1 = z * cosY + x * sinY;
@@ -1399,7 +1598,7 @@ const AsciiTree3D = (() => {
 
     // Làm mượt chuyển động tiến/lùi camera
     cam.distance += (cam.targetDist - cam.distance) * 0.12;
-    if (cam.autoSpin && !cam.isDragging) {
+    if (introState === "ACTIVE" && cam.autoSpin && !cam.isDragging) {
       cam.rotY += 0.0075;
     }
 
@@ -1413,6 +1612,19 @@ const AsciiTree3D = (() => {
     const renderList = [];
     const now = performance.now();
     const time = now * 0.001;
+    updateIntro(now);
+    introScale = introState === "BLOOMING" ? easeOutBack(introProgress) : 1;
+    if (introState === "BLOOMING") introRotation = introProgress * 0.22;
+    introRotationCos = Math.cos(introRotation);
+    introRotationSin = Math.sin(introRotation);
+    if ((introState === "BLOOMING" && introProgress >= 0.5) || introState === "ACTIVE") {
+      if (!hudRevealed) {
+        document.querySelectorAll(".hud-top, .camera-controls").forEach((element) => {
+          element.classList.remove("hud-hidden");
+        });
+        hudRevealed = true;
+      }
+    }
     snowSwirl *= 0.988;
     const starOverdrive = now < starOverdriveUntil;
     const starPulse = starOverdrive ? Math.sin(time * 18) : 0;
@@ -1426,85 +1638,150 @@ const AsciiTree3D = (() => {
       }
       : null;
 
-    drawSnowGround(cosY, sinY, cosX, sinX, fov, time);
+    if (introState === "BLOOMING" || introState === "ACTIVE") {
+      drawSnowGround(cosY, sinY, cosX, sinX, fov, time);
+    }
 
     const backProps = [];
     const frontProps = [];
 
-    for (const gift of giftBoxes3D) {
-      const center = project3D(gift.x, gift.y + gift.size * 0.68, gift.z, cosY, sinY, cosX, sinX, fov);
+    for (let giftIndex = 0; giftIndex < giftBoxes3D.length; giftIndex++) {
+      const gift = giftBoxes3D[giftIndex];
+      if (introState !== "ACTIVE") gift.screenHit = null;
+      let renderedGift = gift;
+      if (introState === "BLOOMING") {
+        const progress = easeOutBack(getBloomProgress(0.5, giftIndex, 0.025));
+        if (progress === 0) continue;
+        renderedGift = {
+          ...gift,
+          x: gift.x * progress,
+          y: 0.15 + (gift.y - 0.15) * progress,
+          z: gift.z * progress,
+          size: gift.size * progress,
+          screenHit: null
+        };
+      }
+      const center = project3D(renderedGift.x, renderedGift.y + renderedGift.size * 0.68, renderedGift.z, cosY, sinY, cosX, sinX, fov);
       if (!center) {
-        gift.screenHit = null;
+        renderedGift.screenHit = null;
       } else {
-        const entry = { kind: "gift", gift, depth: center.zCam };
+        const entry = { kind: "gift", gift: renderedGift, depth: center.zCam };
         if (center.zCam > cam.distance) backProps.push(entry);
         else frontProps.push(entry);
       }
     }
 
-    for (const sm of snowmen3D) {
-      const state = getSnowmanState(sm, time);
-      const center = project3D(state.x, state.y + 0.16 * sm.scale, state.z, cosY, sinY, cosX, sinX, fov);
+    for (let snowmanIndex = 0; snowmanIndex < snowmen3D.length; snowmanIndex++) {
+      const sm = snowmen3D[snowmanIndex];
+      let renderedSnowman = sm;
+      let state = getSnowmanState(sm, time);
+      if (introState === "BLOOMING") {
+        const progress = easeOutBack(getBloomProgress(0.57, snowmanIndex, 0.08));
+        if (progress === 0) continue;
+        renderedSnowman = { ...sm, scale: sm.scale * progress };
+        state = {
+          ...state,
+          x: state.x * progress,
+          y: 0.15 + (state.y - 0.15) * progress,
+          z: state.z * progress
+        };
+      }
+      const center = project3D(state.x, state.y + 0.16 * renderedSnowman.scale, state.z, cosY, sinY, cosX, sinX, fov);
       if (!center) continue;
-      const entry = { kind: "snowman", sm, state, depth: center.zCam };
+      const entry = { kind: "snowman", sm: renderedSnowman, state, depth: center.zCam };
       if (center.zCam > cam.distance) backProps.push(entry);
       else frontProps.push(entry);
     }
 
     backProps.sort((a, b) => b.depth - a.depth);
-    for (const item of backProps) {
-      if (item.kind === "gift") draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
-      else draw3DSnowman(item.sm, item.state, cosY, sinY, cosX, sinX, fov);
+    if (introState === "BLOOMING" || introState === "ACTIVE") {
+      for (const item of backProps) {
+        if (item.kind === "gift") draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
+        else draw3DSnowman(item.sm, item.state, cosY, sinY, cosX, sinX, fov);
+      }
     }
 
     // 1. Tính toán vị trí tuyết 3D
     for (let i = 0; i < snowParticles.length; i++) {
       const p = snowParticles[i];
-      if (snowSwirl > 0.02) {
-        const angle = snowSwirl * 0.16;
-        const cosAngle = Math.cos(angle);
-        const sinAngle = Math.sin(angle);
-        const rotatedX = p.x * cosAngle - p.z * sinAngle;
-        p.z = p.z * cosAngle + p.x * sinAngle;
-        p.x = rotatedX;
-        p.y += snowSwirl * 0.028;
-      }
-      p.y -= p.speedY;
-      if (p.y < -1.2) {
-        const angle = Math.random() * Math.PI * 2;
-        const radius = ISLAND_RADIUS * Math.sqrt(Math.random());
-        p.x = Math.cos(angle) * radius;
-        p.z = Math.sin(angle) * radius;
-        p.y = 2.2;
+      if (introState === "DRIFTING") {
+        p.y -= p.speedY * 0.3;
+        p.x += Math.sin(time * 0.7 + p.driftPhase) * 0.002;
+        p.z += Math.cos(time * 0.6 + p.driftPhase) * 0.002;
+        if (p.y < -2.8) {
+          const angle = Math.random() * Math.PI * 2;
+          const radius = getIntroSnowRadius() * Math.sqrt(Math.random());
+          p.x = Math.cos(angle) * radius;
+          p.z = Math.sin(angle) * radius;
+          p.y = 3;
+        }
+      } else if (introState === "BLOOMING") {
+        p.y -= p.speedY * introProgress;
+      } else if (introState === "ACTIVE") {
+        if (snowSwirl > 0.02) {
+          const angle = snowSwirl * 0.16;
+          const cosAngle = Math.cos(angle);
+          const sinAngle = Math.sin(angle);
+          const rotatedX = p.x * cosAngle - p.z * sinAngle;
+          p.z = p.z * cosAngle + p.x * sinAngle;
+          p.x = rotatedX;
+          p.y += snowSwirl * 0.028;
+        }
+        p.y -= p.speedY;
+        if (p.y < -1.2) {
+          const angle = Math.random() * Math.PI * 2;
+          const radius = ISLAND_RADIUS * Math.sqrt(Math.random());
+          p.x = Math.cos(angle) * radius;
+          p.z = Math.sin(angle) * radius;
+          p.y = 2.2;
+        }
       }
 
       const driftAmplitude = 0.15 + snowSwirl * 0.12;
       const wx = p.x + Math.sin(time + p.driftPhase) * driftAmplitude;
-      if (wx * wx + p.z * p.z > ISLAND_RADIUS * ISLAND_RADIUS) continue;
+      if (introState === "ACTIVE" && wx * wx + p.z * p.z > ISLAND_RADIUS * ISLAND_RADIUS) continue;
 
       const proj = project3D(wx, p.y, p.z, cosY, sinY, cosX, sinX, fov);
       if (!proj) continue;
 
       const alpha = Math.max(0.15, Math.min(0.95, (1.8 / proj.zCam) * (1 + snowSwirl * 0.45)));
+      const nearVortexCore = introState === "VORTEX" && Math.hypot(p.x, p.y - 0.15, p.z) < 0.72;
       renderList.push({
         x: proj.screenX,
         y: proj.screenY,
         z: proj.zCam,
-        char: p.char,
-        color: `rgba(244, 247, 251, ${alpha.toFixed(2)})`,
-        size: Math.max(9, Math.min(18, proj.scale * 0.048)),
-        glow: false,
-        shadowBlur: 0
+        char: nearVortexCore ? (i % 3 === 0 ? "@" : i % 3 === 1 ? "#" : "✦") : p.char,
+        color: nearVortexCore ? "#F2D06B" : `rgba(244, 247, 251, ${alpha.toFixed(2)})`,
+        size: Math.max(9, Math.min(nearVortexCore ? 22 : 18, proj.scale * (nearVortexCore ? 0.064 : 0.048))),
+        glow: nearVortexCore,
+        shadowBlur: nearVortexCore ? 16 : 0
       });
     }
 
-    updateShootingStars(now, renderList, cosY, sinY, cosX, sinX, fov);
+    if (introState === "VORTEX" && introProgress >= 0.45) {
+      const core = project3D(0, 0.15, 0, cosY, sinY, cosX, sinX, fov);
+      if (core) {
+        renderList.push({
+          x: core.screenX,
+          y: core.screenY,
+          z: core.zCam - 0.001,
+          char: "✦",
+          color: "#F2D06B",
+          size: 18 + introProgress * 24,
+          alpha: 0.45 + introProgress * 0.45,
+          glow: true,
+          shadowBlur: 34
+        });
+      }
+    }
+
+    if (introState === "ACTIVE") updateShootingStars(now, renderList, cosY, sinY, cosX, sinX, fov);
 
     // 2. Tính toán từng điểm của cây thông xoắn ốc 3D & đổ bóng chiều sâu
     // Nguồn sáng đặt lệch phía trước trên bên phải
     const lightDir = { x: 0.45, y: 0.65, z: 0.62 };
 
-    for (let i = 0; i < treePoints.length; i++) {
+    if (introState === "BLOOMING" || introState === "ACTIVE") for (let i = 0; i < treePoints.length; i++) {
       const pt = treePoints[i];
       const proj = project3D(pt.x, pt.y, pt.z, cosY, sinY, cosX, sinX, fov);
       if (!proj) {
@@ -1613,7 +1890,7 @@ const AsciiTree3D = (() => {
         const wishAngle = Math.atan2(pt.z, pt.x);
         for (let trailIndex = 0; trailIndex < WISH_COMET_TRAIL_COUNT; trailIndex++) {
           const trailDistance = (trailIndex + 1) / (WISH_COMET_TRAIL_COUNT + 1);
-          const trailT = Math.max(0.08, wishT - trailDistance * 0.06);
+          const trailT = Math.max(0.08, wishT - trailDistance * 0.12);
           const trailAngle = wishAngle - (wishT - trailT) * 5.5 * Math.PI * 2;
           const trailRadius = Math.pow(1 - trailT, 0.92) * 1.12 + 0.11;
           const trailPoint = project3D(
@@ -1630,8 +1907,8 @@ const AsciiTree3D = (() => {
             z: trailPoint.zCam,
             char: SHOOTING_STAR_TRAIL_CHARS[trailIndex % SHOOTING_STAR_TRAIL_CHARS.length],
             color: `rgb(${Math.round(242 + 2 * trailDistance)}, ${Math.round(208 + 39 * trailDistance)}, ${Math.round(107 + 144 * trailDistance)})`,
-            size: Math.max(5, pointSize * (0.32 - trailDistance * 0.17)),
-            alpha: pointAlpha * (0.58 - trailDistance * 0.42),
+            size: Math.max(9, pointSize * (0.6 - trailDistance * 0.3)),
+            alpha: Math.min(1, pointAlpha * (0.95 - trailDistance * 0.55)),
             glow: false,
             shadowBlur: 0
           });
@@ -1643,7 +1920,7 @@ const AsciiTree3D = (() => {
           y: proj.screenY,
           z: proj.zCam - 0.001,
           isLedBulb: true,
-          color: pt.blinkIndex % 2 === 0 ? "#F29580" : "#F2D06B",
+          color: pt.blinkIndex % 2 === 0 ? "#F29580" : "#F4F7FB",
           size: point.size * (0.95 + ledGlow * 0.55),
           alpha: ledGlow
         });
@@ -1690,15 +1967,17 @@ const AsciiTree3D = (() => {
     }
     ctx.globalAlpha = 1;
 
-    if (starOverdrive) drawStarOverdrive(starScreenHit, time);
+    if (starOverdrive && introState === "ACTIVE") drawStarOverdrive(starScreenHit, time);
 
     frontProps.sort((a, b) => b.depth - a.depth);
-    for (const item of frontProps) {
-      if (item.kind === "gift") draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
-      else draw3DSnowman(item.sm, item.state, cosY, sinY, cosX, sinX, fov);
+    if (introState === "BLOOMING" || introState === "ACTIVE") {
+      for (const item of frontProps) {
+        if (item.kind === "gift") draw3DGiftBox(item.gift, cosY, sinY, cosX, sinX, fov);
+        else draw3DSnowman(item.sm, item.state, cosY, sinY, cosX, sinX, fov);
+      }
     }
 
-    drawWishRings(now, cosY, sinY, cosX, sinX, fov);
+    if (introState === "ACTIVE") drawWishRings(now, cosY, sinY, cosX, sinX, fov);
     requestAnimationFrame(render);
   }
 
@@ -1734,7 +2013,7 @@ const AsciiTree3D = (() => {
 
   function updateCanvasCursor(x, y) {
     if (cam.isDragging) return;
-    canvas.style.cursor = findCanvasHit(x, y) ? "pointer" : "grab";
+    canvas.style.cursor = introState === "ACTIVE" && findCanvasHit(x, y) ? "pointer" : "grab";
   }
 
   function activateCanvasHit(x, y) {
@@ -1743,7 +2022,7 @@ const AsciiTree3D = (() => {
     if (hit.type === "star") {
       starOverdriveUntil = performance.now() + 3000;
     } else if (hit.type === "wish") {
-      showGiftMessage(hit.wish.sender, hit.wish.wishText);
+      showGiftMessage(hit.wish.sender, hit.wish.wishText, hit.wish.id);
     } else if (hit.gift.type === "public") {
       showGiftMessage("", hit.gift.publicMessage);
     } else {
@@ -1755,6 +2034,7 @@ const AsciiTree3D = (() => {
     window.addEventListener("keydown", (event) => {
       if (event.code !== "Space" || event.repeat) return;
       if (gateScreen.style.display !== "none" || !giftModal.classList.contains("hidden")) return;
+      if (introState !== "ACTIVE") return;
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       event.preventDefault();
       triggerSnowSwirl();
@@ -1768,6 +2048,7 @@ const AsciiTree3D = (() => {
     );
 
     window.addEventListener("devicemotion", (event) => {
+      if (introState !== "ACTIVE") return;
       const useLinearAcceleration = isValidAcceleration(event.acceleration);
       const acceleration = useLinearAcceleration
         ? event.acceleration
@@ -1798,7 +2079,7 @@ const AsciiTree3D = (() => {
     // Chuột kéo xoay
     canvas.addEventListener("mousedown", (e) => {
       if (performance.now() - lastTouchTime < 700) return;
-      cam.isDragging = true;
+      cam.isDragging = introState === "ACTIVE";
       cam.lastX = e.clientX;
       cam.lastY = e.clientY;
       pointerDown = { x: e.clientX, y: e.clientY };
@@ -1823,7 +2104,11 @@ const AsciiTree3D = (() => {
         return;
       }
       const clickDistance = pointerDown ? Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) : Infinity;
-      if (pointerDown && clickDistance < 8) activateCanvasHit(e.clientX, e.clientY);
+      if (introState === "DRIFTING" && pointerDown && clickDistance > 30) {
+        beginVortex();
+      } else if (introState === "ACTIVE" && pointerDown && clickDistance < 8) {
+        activateCanvasHit(e.clientX, e.clientY);
+      }
       pointerDown = null;
       cam.isDragging = false;
       updateCanvasCursor(e.clientX, e.clientY);
@@ -1832,13 +2117,14 @@ const AsciiTree3D = (() => {
     // Con lăn chuột: tiến lên / lùi lại trong không gian 3D
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
+      if (introState !== "ACTIVE") return;
       cam.targetDist = Math.max(1.8, Math.min(8.5, cam.targetDist + e.deltaY * 0.003));
     }, { passive: false });
 
     // Cảm ứng điện thoại: 1 ngón xoay, 2 ngón chụm/mở tiến lùi
     canvas.addEventListener("touchstart", (e) => {
       if (e.touches.length === 1) {
-        cam.isDragging = true;
+        cam.isDragging = introState === "ACTIVE";
         cam.lastX = e.touches[0].clientX;
         cam.lastY = e.touches[0].clientY;
         pointerDown = { x: cam.lastX, y: cam.lastY };
@@ -1852,6 +2138,7 @@ const AsciiTree3D = (() => {
     }, { passive: true });
 
     canvas.addEventListener("touchmove", (e) => {
+      if (introState !== "ACTIVE") return;
       if (e.touches.length === 1 && cam.isDragging) {
         const dx = e.touches[0].clientX - cam.lastX;
         const dy = e.touches[0].clientY - cam.lastY;
@@ -1877,7 +2164,11 @@ const AsciiTree3D = (() => {
         ? Math.hypot(touch.clientX - pointerDown.x, touch.clientY - pointerDown.y)
         : Infinity;
       lastTouchTime = performance.now();
-      if (pointerDown && touch && clickDistance < 14) activateCanvasHit(touch.clientX, touch.clientY);
+      if (introState === "DRIFTING" && pointerDown && touch && clickDistance > 30) {
+        beginVortex();
+      } else if (introState === "ACTIVE" && pointerDown && touch && clickDistance < 14) {
+        activateCanvasHit(touch.clientX, touch.clientY);
+      }
       pointerDown = null;
       cam.isDragging = false;
       cam.pinchDist = 0;
@@ -1891,6 +2182,7 @@ const AsciiTree3D = (() => {
 
     if (blinkButton) {
       blinkButton.addEventListener("click", () => {
+        if (introState !== "ACTIVE") return;
         blinkEnabled = !blinkEnabled;
         blinkButton.setAttribute("aria-pressed", String(blinkEnabled));
         blinkButton.setAttribute("aria-label", blinkEnabled ? "Tắt đèn nhấp nháy" : "Bật đèn nhấp nháy");
@@ -1902,13 +2194,16 @@ const AsciiTree3D = (() => {
 
     // Nút điều khiển tiến/lùi trên màn hình
     document.getElementById("btn-zoom-in").addEventListener("click", () => {
+      if (introState !== "ACTIVE") return;
       cam.targetDist = Math.max(1.8, cam.targetDist - 0.55);
     });
     document.getElementById("btn-snow-swirl").addEventListener("click", triggerSnowSwirl);
     document.getElementById("btn-zoom-out").addEventListener("click", () => {
+      if (introState !== "ACTIVE") return;
       cam.targetDist = Math.min(8.5, cam.targetDist + 0.55);
     });
     document.getElementById("btn-reset-cam").addEventListener("click", () => {
+      if (introState !== "ACTIVE") return;
       cam.targetDist = 4.3;
       cam.rotX = 0.4;
     });
@@ -1923,12 +2218,15 @@ const AsciiTree3D = (() => {
     window.addEventListener("resize", resize);
     requestAnimationFrame(render);
   }
-  return { init, launchWishStar };
+  return { init, launchWishStar, deleteWish };
 })();
 
 function launchTreeScene() {
   mainStage.classList.remove("hidden");
   mainStage.setAttribute("aria-hidden", "false");
+  document.querySelectorAll(".hud-top, .camera-controls").forEach((element) => {
+    element.classList.add("hud-hidden");
+  });
   AsciiTree3D.init();
 
   requestAnimationFrame(() => {
