@@ -259,14 +259,7 @@ html, body {
   pointer-events: none;
 }
 
-.hud-badge {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  background-color: rgba(2, 51, 115, 0.72);
-  border: 1px solid var(--border-teal);
-  border-radius: 8px;
-  padding: 6px 10px;
-}
+
 
 .audio-control {
   display: flex;
@@ -606,4 +599,38 @@ html, body {
   .gift-form textarea {
     font-size: 16px;
   }
+}
+/* chữ ký */
+.signature-mark {
+  position: fixed;
+  left: calc(15px + env(safe-area-inset-right, 0px));
+  top: calc(12px + env(safe-area-inset-bottom, 0px));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: rgba(143, 174, 201, 0.5);
+  pointer-events: none;
+  user-select: none;
+  z-index: 15;
+}
+
+.explore-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 90vw;
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: #8FAEC9;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.8s ease;
+  z-index: 20;
+}
+
+.explore-hint.show {
+  opacity: 0.9;
 }

@@ -27,6 +27,46 @@ const SECRET_WISHES = [
 ];
 
 const GIFT_MAGIC_PREFIX = "XMAS-GIFT-v1\n";
+const FIREBASE_DB_URL = "https://kduy-noel-wishes-default-rtdb.firebaseio.com";
+const MY_WISH_IDS_KEY = "xmas_my_wish_ids";
+
+function getMyWishIds() {
+  try {
+    const stored = window.localStorage.getItem(MY_WISH_IDS_KEY);
+    if (!stored) return [];
+
+    const ids = JSON.parse(stored);
+    if (!Array.isArray(ids)) throw new TypeError("Danh sách ID điều ước không hợp lệ.");
+    return ids.filter((id) => typeof id === "string");
+  } catch (error) {
+    console.warn("Không thể đọc danh sách điều ước của thiết bị:", error);
+    return [];
+  }
+}
+
+function saveMyWishIds(ids) {
+  try {
+    window.localStorage.setItem(MY_WISH_IDS_KEY, JSON.stringify(ids));
+    return true;
+  } catch (error) {
+    console.warn("Không thể lưu danh sách điều ước của thiết bị:", error);
+    return false;
+  }
+}
+
+function isMyWish(id) {
+  return getMyWishIds().includes(id);
+}
+
+function addMyWishId(id) {
+  const ids = getMyWishIds();
+  if (!ids.includes(id)) ids.push(id);
+  return saveMyWishIds(ids);
+}
+
+function removeMyWishId(id) {
+  return saveMyWishIds(getMyWishIds().filter((storedId) => storedId !== id));
+}
 
 function normalizeRecipientName(name) {
   return name.normalize("NFC").trim().toLocaleLowerCase("vi-VN");
@@ -103,11 +143,14 @@ function showGiftMessage(name, message, wishId = null) {
       deleteButton.className = "delete-wish-btn";
       deleteButton.type = "button";
       deleteButton.textContent = "Xóa điều ước";
+      const isOwnedWish = isMyWish(wishId);
+      deleteButton.hidden = !isOwnedWish;
       const status = document.createElement("p");
       status.className = "delete-wish-status";
       status.setAttribute("aria-live", "polite");
+      status.hidden = !isOwnedWish;
 
-      deleteButton.addEventListener("click", () => {
+      deleteButton.addEventListener("click", async () => {
         if (performance.now() - modalOpenedAt < 700) return;
 
         if (deleteButton.dataset.confirming !== "true") {
@@ -125,8 +168,9 @@ function showGiftMessage(name, message, wishId = null) {
         clearTimeout(wishDeleteConfirmTimer);
         wishDeleteConfirmTimer = null;
         deleteButton.disabled = true;
+        status.textContent = "Đang xóa điều ước...";
         try {
-          if (!AsciiTree3D.deleteWish(wishId)) {
+          if (!(await AsciiTree3D.deleteWish(wishId))) {
             throw new Error("Không tìm thấy điều ước cần xóa.");
           }
           closeGiftModal();
@@ -270,7 +314,7 @@ function showWishForm() {
     submit.textContent = "Thắp sao điều ước";
 
     form.append(senderLabel, senderInput, wishLabel, wishInput, counter, status, submit);
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const wishText = wishInput.value.trim();
       if (!wishText) {
@@ -280,12 +324,28 @@ function showWishForm() {
       }
 
       submit.disabled = true;
+      status.textContent = "";
+      const name = senderInput.value.trim() || "Một người bạn";
+      const createdAt = Date.now();
       try {
-        AsciiTree3D.launchWishStar(senderInput.value.trim() || "Một người bạn", wishText);
+        const response = await fetch(`${FIREBASE_DB_URL}/wishes.json`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, wish: wishText, createdAt })
+        });
+        if (!response.ok) throw new Error(`Firebase trả về mã HTTP ${response.status}.`);
+
+        const data = await response.json();
+        if (!data || typeof data.name !== "string" || !data.name) {
+          throw new Error("Firebase không trả về ID điều ước.");
+        }
+
+        addMyWishId(data.name);
+        AsciiTree3D.launchWishStar(name, wishText, data.name, createdAt);
         closeGiftModal();
       } catch (error) {
-        console.error("Không thể khởi chạy sao điều ước:", error);
-        status.textContent = "Chưa thể thắp sao lúc này. Vui lòng thử lại.";
+        console.warn("Không thể gửi điều ước:", error);
+        status.textContent = "Chưa thể gửi điều ước lúc này. Hãy kiểm tra kết nối và thử lại.";
         submit.disabled = false;
       }
     });
@@ -588,8 +648,6 @@ const AsciiTree3D = (() => {
   const wishStars = [];
   const shootingStars = [];
   const wishRings = [];
-  const WISH_STORAGE_KEY = "xmas_ascii_wishes_v1";
-  let nextWishId = 0;
   const SHOOTING_STAR_TRAIL_CHARS = ["✦", "*", "+", "·"];
   const WISH_COMET_TRAIL_COUNT = 7;
   // Bốn cụm đôi xen kẽ hai hộp đơn quanh chân cây.
@@ -608,85 +666,20 @@ const AsciiTree3D = (() => {
 
   // Các hạt tuyết lấp lánh & gò tuyết nhỏ cố định trên bề mặt đảo tuyết
   const groundDetails = [];
-  function restoreWishStars() {
-    try {
-      const stored = window.localStorage.getItem(WISH_STORAGE_KEY);
-      if (!stored) return;
-
-      const parsed = JSON.parse(stored);
-      if (!Array.isArray(parsed)) {
-        throw new TypeError("Danh sách điều ước đã lưu không hợp lệ.");
-      }
-
-      const validWishes = parsed.filter((wish) => (
-        wish &&
-        typeof wish.sender === "string" &&
-        typeof wish.wishText === "string" &&
-        wish.wishText.trim().length > 0 &&
-        wish.wishText.length <= 120 &&
-        Number.isFinite(wish.x) &&
-        Number.isFinite(wish.y) &&
-        Number.isFinite(wish.z) &&
-        Number.isFinite(wish.createdAt)
-      ));
-      if (validWishes.length !== parsed.length) {
-        console.warn("Một số điều ước đã lưu không hợp lệ và sẽ bị bỏ qua.");
-      }
-
-      const seenIds = new Set();
-      let idsChanged = false;
-      validWishes.forEach((wish, index) => {
-        let id = wish.id === undefined || wish.id === null ? "" : String(wish.id);
-        if (!id || seenIds.has(id)) {
-          id = `wish-${wish.createdAt}-${index}`;
-          let suffix = 1;
-          while (seenIds.has(id)) {
-            id = `wish-${wish.createdAt}-${index}-${suffix}`;
-            suffix++;
-          }
-          wish.id = id;
-          idsChanged = true;
-        } else {
-          wish.id = id;
-        }
-        seenIds.add(id);
-        const point = {
-          ...wish,
-          type: "wish_star",
-          nx: 0,
-          ny: 1,
-          nz: 0,
-          phase: index * Math.PI,
-          screenHit: null
-        };
-        wishStars.push(point);
-        treePoints.push(point);
-      });
-      if (idsChanged) persistWishStars();
-    } catch (error) {
-      console.warn("Không thể tải các điều ước đã lưu:", error);
-    }
+  function createWishPosition() {
+    const t = 0.18 + Math.random() * 0.67;
+    const treeRadius = Math.pow(1 - t, 0.92) * 1.12;
+    const targetRadius = treeRadius + 0.11;
+    const targetAngle = t * 5.5 * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
+    return {
+      x: Math.cos(targetAngle) * targetRadius,
+      y: -1.15 + t * 2.25,
+      z: Math.sin(targetAngle) * targetRadius,
+      targetRadius
+    };
   }
 
-  function persistWishStars() {
-    const savedWishes = wishStars.map(({ id, sender, wishText, x, y, z, createdAt }) => ({
-      id,
-      sender,
-      wishText,
-      x,
-      y,
-      z,
-      createdAt
-    }));
-
-    try {
-      window.localStorage.setItem(WISH_STORAGE_KEY, JSON.stringify(savedWishes));
-    } catch (error) {
-      console.warn("Không thể lưu điều ước vào bộ nhớ trình duyệt:", error);
-    }
-  }
-
-  function addLandedWishStar(wish) {
+  function addWishStarToScene(wish, showRing = false) {
     const point = {
       ...wish,
       type: "wish_star",
@@ -698,32 +691,60 @@ const AsciiTree3D = (() => {
     };
     wishStars.push(point);
     treePoints.push(point);
-    wishRings.push({ x: point.x, y: point.y, z: point.z, startedAt: performance.now() });
-    persistWishStars();
+    if (showRing) {
+      wishRings.push({ x: point.x, y: point.y, z: point.z, startedAt: performance.now() });
+    }
   }
 
-  function createWishId() {
-    let id;
-    do {
-      id = `wish-${Date.now()}-${nextWishId++}`;
-    } while (wishStars.some((wish) => wish.id === id) || shootingStars.some((star) => star.wish.id === id));
-    return id;
+  async function loadWishes() {
+    try {
+      const response = await fetch(`${FIREBASE_DB_URL}/wishes.json`);
+      if (!response.ok) throw new Error(`Firebase trả về mã HTTP ${response.status}.`);
+
+      const data = await response.json();
+      if (data === null) return;
+      if (typeof data !== "object" || Array.isArray(data)) {
+        throw new TypeError("Danh sách điều ước từ Firebase không hợp lệ.");
+      }
+
+      for (const [id, wish] of Object.entries(data)) {
+        if (
+          !id ||
+          !wish ||
+          typeof wish.name !== "string" ||
+          typeof wish.wish !== "string" ||
+          !wish.wish.trim() ||
+          !Number.isFinite(wish.createdAt)
+        ) {
+          console.warn("Bỏ qua một điều ước không hợp lệ từ Firebase.");
+          continue;
+        }
+
+        addWishStarToScene({
+          id,
+          sender: wish.name,
+          wishText: wish.wish,
+          ...createWishPosition(),
+          createdAt: wish.createdAt
+        });
+      }
+    } catch (error) {
+      console.warn("Không thể tải điều ước từ Firebase:", error);
+    }
   }
 
-  function deleteWish(id) {
-    const remainingWishes = wishStars.filter((wish) => wish.id !== id);
-    if (remainingWishes.length === wishStars.length) return false;
+  function addLandedWishStar(wish) {
+    addWishStarToScene(wish, true);
+  }
 
-    const savedWishes = remainingWishes.map(({ id: wishId, sender, wishText, x, y, z, createdAt }) => ({
-      id: wishId,
-      sender,
-      wishText,
-      x,
-      y,
-      z,
-      createdAt
-    }));
-    window.localStorage.setItem(WISH_STORAGE_KEY, JSON.stringify(savedWishes));
+  async function deleteWish(id) {
+    const wish = wishStars.find((item) => item.id === id);
+    if (!wish || !isMyWish(id)) return false;
+
+    const response = await fetch(`${FIREBASE_DB_URL}/wishes/${encodeURIComponent(id)}.json`, {
+      method: "DELETE"
+    });
+    if (!response.ok) throw new Error(`Firebase trả về mã HTTP ${response.status}.`);
 
     for (let i = wishStars.length - 1; i >= 0; i--) {
       if (wishStars[i].id === id) wishStars.splice(i, 1);
@@ -731,6 +752,7 @@ const AsciiTree3D = (() => {
     for (let i = treePoints.length - 1; i >= 0; i--) {
       if (treePoints[i].type === "wish_star" && treePoints[i].id === id) treePoints.splice(i, 1);
     }
+    removeMyWishId(id);
     return true;
   }
 
@@ -1013,7 +1035,16 @@ const AsciiTree3D = (() => {
         particle.y = 0.15 + (particle.bloomTargetY - 0.15) * progress;
         particle.z = particle.bloomTargetZ * progress;
       }
-      if (introProgress >= 1) introState = "ACTIVE";
+      if (introProgress >= 1) {
+        introState = "ACTIVE";
+        const hintEl = document.getElementById("explore-hint");
+        if (hintEl) {
+          hintEl.classList.add("show");
+          setTimeout(() => {
+            hintEl.classList.remove("show");
+          }, 11500);
+        }
+      }
     }
   }
 
@@ -1031,24 +1062,24 @@ const AsciiTree3D = (() => {
     }
   }
 
-  function launchWishStar(sender, wishText) {
+  function launchWishStar(sender, wishText, id, createdAt) {
     const text = wishText.trim();
     if (!text || text.length > 120) {
       throw new TypeError("Điều ước phải có từ 1 đến 120 ký tự.");
     }
+    if (typeof id !== "string" || !id || !Number.isFinite(createdAt)) {
+      throw new TypeError("Dữ liệu điều ước từ Firebase không hợp lệ.");
+    }
 
-    const t = 0.18 + Math.random() * 0.67;
-    const treeRadius = Math.pow(1 - t, 0.92) * 1.12;
-    const targetAngle = t * 5.5 * Math.PI * 2 + (Math.random() - 0.5) * 0.12;
-    const targetRadius = treeRadius + 0.11;
+    const position = createWishPosition();
     const wish = {
-      id: createWishId(),
+      id,
       sender: sender.trim() || "Một người bạn",
       wishText: text,
-      x: Math.cos(targetAngle) * targetRadius,
-      y: -1.15 + t * 2.25,
-      z: Math.sin(targetAngle) * targetRadius,
-      createdAt: Date.now()
+      x: position.x,
+      y: position.y,
+      z: position.z,
+      createdAt
     };
     const startAngle = Math.atan2(-Math.cos(cam.rotY), -Math.sin(cam.rotY));
     const startRadius = ISLAND_RADIUS * 0.9;
@@ -1060,7 +1091,7 @@ const AsciiTree3D = (() => {
       startAngle,
       startRadius,
       startY: -1.08,
-      targetRadius,
+      targetRadius: position.targetRadius,
       history: []
     });
   }
@@ -1368,10 +1399,10 @@ const AsciiTree3D = (() => {
 
 // 4 Người tuyết di chuyển qua lại quanh khoảng trống giữa cây thông và các hộp quà
   const snowmen3D = [
-    { baseAngle: 0.88,  swing: 0.34, radius: 1.32, speed: 0.75, phase: 0.0, scale: 1.00, hatColor: "#D9534F" },
-    { baseAngle: 2.52,  swing: 0.36, radius: 1.34, speed: 0.68, phase: 1.7, scale: 0.92, hatColor: "#025373" },
-    { baseAngle: 4.08,  swing: 0.32, radius: 1.32, speed: 0.82, phase: 3.1, scale: 0.96, hatColor: "#D9534F" },
-    { baseAngle: 5.65,  swing: 0.35, radius: 1.34, speed: 0.72, phase: 4.6, scale: 0.88, hatColor: "#025373" }
+    { baseAngle: 0.88,  swing: 0.34, radius: 1.32, speed: 0.75, phase: 0.0, scale: 1.7, hatColor: "#D9534F" },
+    { baseAngle: 2.52,  swing: 0.36, radius: 1.34, speed: 0.68, phase: 1.7, scale: 1.5, hatColor: "#025373" },
+    { baseAngle: 4.08,  swing: 0.32, radius: 1.32, speed: 0.82, phase: 3.1, scale: 1.8, hatColor: "#D9534F" },
+    { baseAngle: 5.65,  swing: 0.35, radius: 1.34, speed: 0.72, phase: 4.6, scale: 1.4, hatColor: "#025373" }
   ];
 
   function getSnowmanState(sm, time) {
@@ -2212,7 +2243,7 @@ const AsciiTree3D = (() => {
   function init() {
     resize();
     buildSpiralTree();
-    restoreWishStars();
+    loadWishes();
     buildSnow();
     bindInteractions();
     window.addEventListener("resize", resize);
