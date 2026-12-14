@@ -27,7 +27,7 @@ const SECRET_WISHES = [
 ];
 
 const GIFT_MAGIC_PREFIX = "XMAS-GIFT-v1\n";
-const FIREBASE_DB_URL = "https://kduy-noel-wishes-default-rtdb.firebaseio.com";
+const FIREBASE_DB_URL = "https://kduy-noel-wishes-default-rtdb.asia-southeast1.firebasedatabase.app";
 const MY_WISH_IDS_KEY = "xmas_my_wish_ids";
 
 function getMyWishIds() {
