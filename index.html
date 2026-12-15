@@ -82,6 +82,17 @@
       <button id="btn-reset-cam" class="hud-btn hud-btn-wide" title="Góc nhìn mặc định">⟲</button>
       <button id="btn-snow-swirl" class="hud-btn btn-square" type="button" title="Thổi tuyết" aria-label="Thổi lốc tuyết">❄</button>
     </div>
+
+    <aside id="interaction-guide" class="interaction-guide" aria-label="Hướng dẫn thao tác">
+      <button id="interaction-guide-toggle" class="interaction-guide-toggle" type="button"
+        aria-label="Mở hướng dẫn thao tác" aria-expanded="false" aria-controls="interaction-guide-panel">?</button>
+      <div id="interaction-guide-panel" class="interaction-guide-panel" aria-hidden="true">
+        <p><span aria-hidden="true">🎁</span> Chạm hộp quà: Mở lời chúc bí mật</p>
+        <p><span aria-hidden="true">✦</span> Chạm sao lấp lánh: Xem điều ước đã gửi</p>
+        <p><span aria-hidden="true">★</span> Chạm ngôi sao đỉnh cây: Kích hoạt hào quang</p>
+        <p><span aria-hidden="true">↯</span> Lắc máy: Hiệu ứng bất ngờ</p>
+      </div>
+    </aside>
   </section>
 
   <div id="gift-modal" class="gift-modal hidden" role="presentation">
@@ -92,7 +103,6 @@
     </section>
   </div>
 
-  <script src="app.js"></script>
   <div class="signature-mark" aria-hidden="true">✦ Kduy1030</div>
   <div class="Hdan" aria-hidden="true">✦ Kduy1030</div>
   <p id="explore-hint" class="explore-hint" aria-hidden="true">✦ Khám phá bằng cách nhấn vào các đồ vật ✦</p>

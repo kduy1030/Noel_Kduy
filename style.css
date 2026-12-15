@@ -351,6 +351,82 @@ html, body {
   gap: 8px;
 }
 
+.interaction-guide {
+  display: none;
+  position: fixed;
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 20;
+}
+
+.main-stage.active .interaction-guide {
+  display: flex;
+  align-items: flex-end;
+}
+
+.interaction-guide-toggle {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border: 1px solid var(--border-teal);
+  border-radius: 50%;
+  background: rgba(2, 51, 115, 0.72);
+  color: var(--accent-gold);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.interaction-guide-toggle:hover,
+.interaction-guide-toggle:focus-visible {
+  border-color: var(--accent-gold);
+  outline: none;
+}
+
+.interaction-guide-panel {
+  position: absolute;
+  left: 0;
+  bottom: 40px;
+  width: max-content;
+  max-width: min(275px, calc(100vw - 28px));
+  padding: 9px 10px;
+  border: 1px solid #025373;
+  border-radius: 10px;
+  background: rgba(2, 51, 115, 0.72);
+  color: #F4F7FB;
+  font-family: monospace, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 11px;
+  line-height: 1.55;
+  box-shadow: 0 8px 24px rgba(1, 14, 34, 0.35);
+  opacity: 0.1;
+  visibility: hidden;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+
+.interaction-guide-panel p {
+  white-space: nowrap;
+  transform: scaleX(0.92);
+  transform-origin: left center;
+}
+
+.interaction-guide-panel p + p {
+  margin-top: 2px;
+}
+
+.interaction-guide-panel span {
+  color: #F2D06B;
+}
+
+.interaction-guide.is-open .interaction-guide-panel {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
 @keyframes cardShake {
   10%, 90% { transform: translateX(-3px); }
   20%, 80% { transform: translateX(5px); }
