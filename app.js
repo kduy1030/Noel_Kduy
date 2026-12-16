@@ -631,6 +631,11 @@ const AsciiTree3D = (() => {
   const wishRings = [];
   const WISH_STORAGE_KEY = "xmas_ascii_wishes_v1";
   let nextWishId = 0;
+  let firebaseWishData = {};
+  let hasFirebaseSnapshot = false;
+  let lastPolledWishSnapshot = null;
+  let wishPollTimer = null;
+  let isPollingWishes = false;
   const SHOOTING_STAR_TRAIL_CHARS = ["✦", "*", "+", "·"];
   const WISH_COMET_TRAIL_COUNT = 7;
   // Bốn cụm đôi xen kẽ hai hộp đơn quanh chân cây.
@@ -727,6 +732,228 @@ const AsciiTree3D = (() => {
     }
   }
 
+  function serializeWish(wish) {
+    return {
+      id: wish.id,
+      sender: wish.sender,
+      wishText: wish.wishText,
+      x: wish.x,
+      y: wish.y,
+      z: wish.z,
+      createdAt: wish.createdAt
+    };
+  }
+
+  function isValidFirebaseWish(wish) {
+    return wish &&
+      typeof wish.sender === "string" &&
+      typeof wish.wishText === "string" &&
+      wish.wishText.trim().length > 0 &&
+      wish.wishText.length <= 120 &&
+      Number.isFinite(wish.x) &&
+      Number.isFinite(wish.y) &&
+      Number.isFinite(wish.z) &&
+      Number.isFinite(wish.createdAt);
+  }
+
+  async function writeWishToFirebase(wish) {
+    try {
+      const response = await window.fetch(
+        `${FIREBASE_DB_URL}/wishes/${encodeURIComponent(wish.id)}.json`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(serializeWish(wish))
+        }
+      );
+      if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
+    } catch (error) {
+      console.warn("Không thể đồng bộ điều ước lên Firebase:", error);
+    }
+  }
+
+  async function deleteWishFromFirebase(id) {
+    try {
+      const response = await window.fetch(
+        `${FIREBASE_DB_URL}/wishes/${encodeURIComponent(id)}.json`,
+        { method: "DELETE" }
+      );
+      if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
+    } catch (error) {
+      console.warn("Không thể xóa điều ước trên Firebase:", error);
+    }
+  }
+
+  function reconcileFirebaseWishes(data, animateNewStars) {
+    const records = new Map();
+    if (data && typeof data === "object") {
+      Object.entries(data).forEach(([key, wish]) => {
+        if (!isValidFirebaseWish(wish)) return;
+        const id = wish.id === undefined || wish.id === null ? key : String(wish.id);
+        if (id) records.set(id, { ...serializeWish(wish), id });
+      });
+    }
+
+    let changed = false;
+    for (let i = wishStars.length - 1; i >= 0; i--) {
+      const current = wishStars[i];
+      if (!records.has(current.id)) {
+        wishStars.splice(i, 1);
+        const pointIndex = treePoints.indexOf(current);
+        if (pointIndex !== -1) treePoints.splice(pointIndex, 1);
+        changed = true;
+      }
+    }
+
+    const currentWishes = new Map(wishStars.map((wish) => [wish.id, wish]));
+    records.forEach((wish) => {
+      const current = currentWishes.get(wish.id);
+      if (current) {
+        if (
+          current.sender !== wish.sender ||
+          current.wishText !== wish.wishText ||
+          current.x !== wish.x ||
+          current.y !== wish.y ||
+          current.z !== wish.z ||
+          current.createdAt !== wish.createdAt
+        ) {
+          Object.assign(current, wish, { screenHit: null });
+          changed = true;
+        }
+        return;
+      }
+
+      const point = {
+        ...wish,
+        type: "wish_star",
+        nx: 0,
+        ny: 1,
+        nz: 0,
+        phase: wishStars.length * Math.PI,
+        screenHit: null
+      };
+      wishStars.push(point);
+      treePoints.push(point);
+      if (animateNewStars) {
+        wishRings.push({ x: point.x, y: point.y, z: point.z, startedAt: performance.now() });
+      }
+      changed = true;
+    });
+
+    if (changed) persistWishStars();
+  }
+
+  function acceptFirebaseSnapshot(data) {
+    firebaseWishData = data && typeof data === "object" ? data : {};
+    const animateNewStars = hasFirebaseSnapshot;
+    if (!hasFirebaseSnapshot) {
+      hasFirebaseSnapshot = true;
+      const serverIds = new Set(Object.keys(firebaseWishData));
+      wishStars.forEach((wish) => {
+        if (!serverIds.has(wish.id)) {
+          firebaseWishData[wish.id] = serializeWish(wish);
+          void writeWishToFirebase(wish);
+        }
+      });
+    }
+    reconcileFirebaseWishes(firebaseWishData, animateNewStars);
+  }
+
+  function setFirebaseWishPath(path, value) {
+    const segments = path.split("/").filter(Boolean);
+    if (!segments.length) {
+      const nextData = value && typeof value === "object" ? value : {};
+      if (JSON.stringify(firebaseWishData) === JSON.stringify(nextData)) return false;
+      firebaseWishData = nextData;
+      return true;
+    }
+
+    let parent = firebaseWishData;
+    for (let i = 0; i < segments.length - 1; i++) {
+      const segment = segments[i];
+      if (!parent[segment] || typeof parent[segment] !== "object") {
+        if (value === null) return false;
+        parent[segment] = {};
+      }
+      parent = parent[segment];
+    }
+    const key = segments[segments.length - 1];
+    if (value === null) {
+      if (!Object.prototype.hasOwnProperty.call(parent, key)) return false;
+      delete parent[key];
+      return true;
+    }
+    if (JSON.stringify(parent[key]) === JSON.stringify(value)) return false;
+    parent[key] = value;
+    return true;
+  }
+
+  function handleFirebaseWishEvent(type, event) {
+    try {
+      const update = JSON.parse(event.data);
+      let changed = false;
+      if (type === "put") {
+        changed = setFirebaseWishPath(update.path || "/", update.data);
+      } else if (type === "patch" && update.data && typeof update.data === "object") {
+        Object.entries(update.data).forEach(([key, value]) => {
+          changed = setFirebaseWishPath(`${update.path || "/"}/${key}`, value) || changed;
+        });
+      }
+      if (changed || !hasFirebaseSnapshot) acceptFirebaseSnapshot(firebaseWishData);
+    } catch (error) {
+      console.warn("Không thể xử lý cập nhật điều ước từ Firebase:", error);
+    }
+  }
+
+  function startWishPolling() {
+    if (wishPollTimer !== null) return;
+
+    const pollWishes = async () => {
+      if (document.hidden || isPollingWishes) return;
+      isPollingWishes = true;
+      try {
+        const response = await window.fetch(`${FIREBASE_DB_URL}/wishes.json`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
+        const data = await response.json();
+        const snapshot = JSON.stringify(data);
+        if (snapshot !== lastPolledWishSnapshot) {
+          lastPolledWishSnapshot = snapshot;
+          acceptFirebaseSnapshot(data);
+        }
+      } catch (error) {
+        console.warn("Không thể tải điều ước từ Firebase:", error);
+      } finally {
+        isPollingWishes = false;
+      }
+    };
+
+    void pollWishes();
+    wishPollTimer = window.setInterval(pollWishes, 15000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) void pollWishes();
+    });
+  }
+
+  function startFirebaseWishSync() {
+    if (typeof window.EventSource !== "function") {
+      startWishPolling();
+      return;
+    }
+
+    try {
+      const stream = new window.EventSource(`${FIREBASE_DB_URL}/wishes.json`);
+      stream.addEventListener("put", (event) => handleFirebaseWishEvent("put", event));
+      stream.addEventListener("patch", (event) => handleFirebaseWishEvent("patch", event));
+      stream.onerror = () => {
+        stream.close();
+        startWishPolling();
+      };
+    } catch (error) {
+      console.warn("Không thể mở Firebase stream; chuyển sang polling:", error);
+      startWishPolling();
+    }
+  }
+
   function addLandedWishStar(wish) {
     const point = {
       ...wish,
@@ -741,6 +968,7 @@ const AsciiTree3D = (() => {
     treePoints.push(point);
     wishRings.push({ x: point.x, y: point.y, z: point.z, startedAt: performance.now() });
     persistWishStars();
+    void writeWishToFirebase(point);
   }
 
   function createWishId() {
@@ -772,6 +1000,7 @@ const AsciiTree3D = (() => {
     for (let i = treePoints.length - 1; i >= 0; i--) {
       if (treePoints[i].type === "wish_star" && treePoints[i].id === id) treePoints.splice(i, 1);
     }
+    void deleteWishFromFirebase(id);
     return true;
   }
 
@@ -2298,6 +2527,7 @@ if (pt.type === "star") {
     resize();
     buildSpiralTree();
     restoreWishStars();
+    startFirebaseWishSync();
     buildSnow();
     bindInteractions();
     window.addEventListener("resize", resize);
