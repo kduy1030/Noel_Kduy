@@ -733,10 +733,14 @@ const AsciiTree3D = (() => {
   }
 
   function serializeWish(wish) {
+    const sender = String(wish.sender ?? wish.name ?? "").slice(0, 40);
+    const wishText = String(wish.wishText ?? wish.wish ?? "").slice(0, 120);
     return {
       id: wish.id,
-      sender: wish.sender,
-      wishText: wish.wishText,
+      sender,
+      wishText,
+      name: sender,
+      wish: wishText,
       x: wish.x,
       y: wish.y,
       z: wish.z,
@@ -745,11 +749,14 @@ const AsciiTree3D = (() => {
   }
 
   function isValidFirebaseWish(wish) {
+    const sender = wish && (wish.sender ?? wish.name);
+    const wishText = wish && (wish.wishText ?? wish.wish);
     return wish &&
-      typeof wish.sender === "string" &&
-      typeof wish.wishText === "string" &&
-      wish.wishText.trim().length > 0 &&
-      wish.wishText.length <= 120 &&
+      typeof sender === "string" &&
+      sender.length <= 40 &&
+      typeof wishText === "string" &&
+      wishText.trim().length > 0 &&
+      wishText.length <= 120 &&
       Number.isFinite(wish.x) &&
       Number.isFinite(wish.y) &&
       Number.isFinite(wish.z) &&
