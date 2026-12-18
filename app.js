@@ -28,7 +28,91 @@ const SECRET_WISHES = [
 
 const GIFT_MAGIC_PREFIX = "XMAS-GIFT-v1\n";
 const FIREBASE_DB_URL = "https://kduy-noel-wishes-default-rtdb.asia-southeast1.firebasedatabase.app";
+const FIREBASE_API_KEY = "AIzaSyBP2SuYrKi5K-d4DIYOUOBiaMKCbpH-0ag";
+const ANON_KEY = "noel_anon_session";
 const MY_WISH_IDS_KEY = "xmas_my_wish_ids";
+
+let anonSessionRequest = null;
+
+function getAnonSession() {
+  if (!anonSessionRequest) {
+    anonSessionRequest = requestAnonSession().finally(() => {
+      anonSessionRequest = null;
+    });
+  }
+  return anonSessionRequest;
+}
+
+async function requestAnonSession() {
+  let session = null;
+  const storedSession = window.localStorage.getItem(ANON_KEY);
+  if (storedSession) {
+    try {
+      session = JSON.parse(storedSession);
+    } catch (error) {
+      console.warn("Không thể đọc phiên Firebase Anonymous Auth:", error);
+    }
+  }
+
+  if (
+    session &&
+    typeof session.uid === "string" &&
+    typeof session.idToken === "string" &&
+    typeof session.refreshToken === "string" &&
+    Number.isFinite(session.expiresAt) &&
+    Date.now() < session.expiresAt
+  ) {
+    return session;
+  }
+
+  const refreshToken = session && typeof session.refreshToken === "string"
+    ? session.refreshToken
+    : null;
+  const isRefreshing = Boolean(refreshToken);
+  const response = await window.fetch(
+    isRefreshing
+      ? `https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`
+      : `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": isRefreshing
+          ? "application/x-www-form-urlencoded"
+          : "application/json"
+      },
+      body: isRefreshing
+        ? new URLSearchParams({
+            grant_type: "refresh_token",
+            refresh_token: refreshToken
+          }).toString()
+        : JSON.stringify({ returnSecureToken: true })
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Firebase Anonymous Auth returned HTTP ${response.status}.`);
+  }
+
+  const result = await response.json();
+  const expiresIn = Number(result.expires_in ?? result.expiresIn);
+  const nextSession = {
+    uid: isRefreshing ? result.user_id : result.localId,
+    idToken: result.id_token ?? result.idToken,
+    refreshToken: result.refresh_token ?? result.refreshToken,
+    expiresAt: Date.now() + expiresIn * 1000 - 60000
+  };
+  if (
+    typeof nextSession.uid !== "string" ||
+    typeof nextSession.idToken !== "string" ||
+    typeof nextSession.refreshToken !== "string" ||
+    !Number.isFinite(nextSession.expiresAt) ||
+    nextSession.expiresAt <= Date.now()
+  ) {
+    throw new Error("Firebase Anonymous Auth returned an invalid session.");
+  }
+
+  window.localStorage.setItem(ANON_KEY, JSON.stringify(nextSession));
+  return nextSession;
+}
 
 function getMyWishIds() {
   try {
@@ -123,8 +207,9 @@ function closeGiftModal() {
   document.getElementById("ascii-canvas").focus({ preventScroll: true });
 }
 
-function showGiftMessage(name, message, wishId = null) {
+function showGiftMessage(name, message, wishId = null, ownerId = null) {
   openGiftModal("Merry Christmas", (container) => {
+    container.dataset.wishId = wishId === null ? "" : wishId;
     if (name) {
       const greeting = document.createElement("p");
       greeting.className = "gift-greeting";
@@ -138,48 +223,70 @@ function showGiftMessage(name, message, wishId = null) {
     container.appendChild(body);
 
     if (wishId !== null) {
-      const deleteButton = document.createElement("button");
-      deleteButton.id = "delete-wish-btn";
-      deleteButton.className = "delete-wish-btn";
-      deleteButton.type = "button";
-      deleteButton.textContent = "Xóa điều ước";
-      const status = document.createElement("p");
-      status.className = "delete-wish-status";
-      status.setAttribute("aria-live", "polite");
+      const addDeleteControls = () => {
+        if (container.querySelector(".delete-wish-btn")) return;
 
-      deleteButton.addEventListener("click", () => {
-        if (performance.now() - modalOpenedAt < 700) return;
+        const deleteButton = document.createElement("button");
+        deleteButton.id = "delete-wish-btn";
+        deleteButton.className = "delete-wish-btn";
+        deleteButton.type = "button";
+        deleteButton.textContent = "Xóa điều ước";
+        const status = document.createElement("p");
+        status.className = "delete-wish-status";
+        status.setAttribute("aria-live", "polite");
 
-        if (deleteButton.dataset.confirming !== "true") {
-          deleteButton.dataset.confirming = "true";
-          deleteButton.textContent = "Xác nhận xóa?";
+        deleteButton.addEventListener("click", async () => {
+          if (performance.now() - modalOpenedAt < 700) return;
+
+          if (deleteButton.dataset.confirming !== "true") {
+            deleteButton.dataset.confirming = "true";
+            deleteButton.textContent = "Xác nhận xóa?";
+            clearTimeout(wishDeleteConfirmTimer);
+            wishDeleteConfirmTimer = setTimeout(() => {
+              deleteButton.dataset.confirming = "false";
+              deleteButton.textContent = "Xóa điều ước";
+              wishDeleteConfirmTimer = null;
+            }, 3000);
+            return;
+          }
+
           clearTimeout(wishDeleteConfirmTimer);
-          wishDeleteConfirmTimer = setTimeout(() => {
+          wishDeleteConfirmTimer = null;
+          deleteButton.disabled = true;
+          try {
+            if (!await AsciiTree3D.deleteWish(wishId)) {
+              throw new Error("Không tìm thấy điều ước cần xóa.");
+            }
+            closeGiftModal();
+          } catch (error) {
+            console.warn("Không thể xóa điều ước:", error);
+            status.textContent = error.message === "Bạn không có quyền xóa điều ước này."
+              ? error.message
+              : "Chưa thể xóa điều ước. Vui lòng thử lại.";
+            deleteButton.disabled = false;
             deleteButton.dataset.confirming = "false";
             deleteButton.textContent = "Xóa điều ước";
-            wishDeleteConfirmTimer = null;
-          }, 3000);
-          return;
-        }
-
-        clearTimeout(wishDeleteConfirmTimer);
-        wishDeleteConfirmTimer = null;
-        deleteButton.disabled = true;
-        try {
-          if (!AsciiTree3D.deleteWish(wishId)) {
-            throw new Error("Không tìm thấy điều ước cần xóa.");
           }
-          closeGiftModal();
-        } catch (error) {
-          console.warn("Không thể xóa điều ước:", error);
-          status.textContent = "Chưa thể xóa điều ước. Vui lòng thử lại.";
-          deleteButton.disabled = false;
-          deleteButton.dataset.confirming = "false";
-          deleteButton.textContent = "Xóa điều ước";
-        }
-      });
+        });
 
-      container.append(deleteButton, status);
+        container.append(deleteButton, status);
+      };
+
+      if (isMyWish(wishId)) {
+        addDeleteControls();
+      } else if (typeof ownerId === "string" && ownerId) {
+        void getAnonSession()
+          .then((session) => {
+            if (
+              session.uid === ownerId &&
+              container.dataset.wishId === wishId &&
+              !giftModal.classList.contains("hidden")
+            ) {
+              addDeleteControls();
+            }
+          })
+          .catch((error) => console.warn("Không thể xác minh quyền xóa điều ước:", error));
+      }
     }
   });
 }
@@ -715,14 +822,15 @@ const AsciiTree3D = (() => {
   }
 
   function persistWishStars() {
-    const savedWishes = wishStars.map(({ id, sender, wishText, x, y, z, createdAt }) => ({
+    const savedWishes = wishStars.map(({ id, sender, wishText, x, y, z, createdAt, ownerId }) => ({
       id,
       sender,
       wishText,
       x,
       y,
       z,
-      createdAt
+      createdAt,
+      ownerId
     }));
 
     try {
@@ -744,7 +852,8 @@ const AsciiTree3D = (() => {
       x: wish.x,
       y: wish.y,
       z: wish.z,
-      createdAt: wish.createdAt
+      createdAt: wish.createdAt,
+      ownerId: wish.ownerId
     };
   }
 
@@ -765,12 +874,16 @@ const AsciiTree3D = (() => {
 
   async function writeWishToFirebase(wish) {
     try {
+      const { uid, idToken } = await getAnonSession();
+      wish.ownerId = uid;
+      addMyWishId(wish.id);
+      persistWishStars();
       const response = await window.fetch(
-        `${FIREBASE_DB_URL}/wishes/${encodeURIComponent(wish.id)}.json`,
+        `${FIREBASE_DB_URL}/wishes/${encodeURIComponent(wish.id)}.json?auth=${encodeURIComponent(idToken)}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(serializeWish(wish))
+          body: JSON.stringify({ ...serializeWish(wish), ownerId: uid })
         }
       );
       if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
@@ -779,15 +892,25 @@ const AsciiTree3D = (() => {
     }
   }
 
-  async function deleteWishFromFirebase(id) {
+  async function deleteWishFromFirebase(wishId) {
+    const { uid, idToken } = await getAnonSession();
+    const wish = wishStars.find((item) => item.id === wishId);
+    if (!wish || (wish.ownerId !== uid && !isMyWish(wishId))) {
+      throw new Error("Bạn không có quyền xóa điều ước này.");
+    }
+
     try {
       const response = await window.fetch(
-        `${FIREBASE_DB_URL}/wishes/${encodeURIComponent(id)}.json`,
+        `${FIREBASE_DB_URL}/wishes/${encodeURIComponent(wishId)}.json?auth=${encodeURIComponent(idToken)}`,
         { method: "DELETE" }
       );
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("Bạn không có quyền xóa điều ước này.");
+      }
       if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
     } catch (error) {
       console.warn("Không thể xóa điều ước trên Firebase:", error);
+      throw error;
     }
   }
 
@@ -986,20 +1109,10 @@ const AsciiTree3D = (() => {
     return id;
   }
 
-  function deleteWish(id) {
-    const remainingWishes = wishStars.filter((wish) => wish.id !== id);
-    if (remainingWishes.length === wishStars.length) return false;
+  async function deleteWish(id) {
+    if (!wishStars.some((wish) => wish.id === id)) return false;
 
-    const savedWishes = remainingWishes.map(({ id: wishId, sender, wishText, x, y, z, createdAt }) => ({
-      id: wishId,
-      sender,
-      wishText,
-      x,
-      y,
-      z,
-      createdAt
-    }));
-    window.localStorage.setItem(WISH_STORAGE_KEY, JSON.stringify(savedWishes));
+    await deleteWishFromFirebase(id);
 
     for (let i = wishStars.length - 1; i >= 0; i--) {
       if (wishStars[i].id === id) wishStars.splice(i, 1);
@@ -1007,7 +1120,8 @@ const AsciiTree3D = (() => {
     for (let i = treePoints.length - 1; i >= 0; i--) {
       if (treePoints[i].type === "wish_star" && treePoints[i].id === id) treePoints.splice(i, 1);
     }
-    void deleteWishFromFirebase(id);
+    saveMyWishIds(getMyWishIds().filter((wishId) => wishId !== id));
+    persistWishStars();
     return true;
   }
 
@@ -2326,7 +2440,7 @@ if (pt.type === "star") {
     if (hit.type === "star") {
       starOverdriveUntil = performance.now() + 3000;
     } else if (hit.type === "wish") {
-      showGiftMessage(hit.wish.sender, hit.wish.wishText, hit.wish.id);
+      showGiftMessage(hit.wish.sender, hit.wish.wishText, hit.wish.id, hit.wish.ownerId);
     } else if (hit.gift.type === "public") {
       showGiftMessage("", hit.gift.publicMessage);
     } else {

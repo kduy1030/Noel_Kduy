@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Noel_Kduy — Admin</title>
+  <style>
+    :root {
+      --bg: #022859;
+      --surface: #023373;
+      --border: #025373;
+      --gold: #F2D06B;
+      --coral: #F29580;
+      --text: #F4F7FB;
+      --muted: #8FAEC9;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      min-height: 100dvh;
+      padding: 16px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left));
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
+    }
+    h1 { font-size: 1.15rem; font-weight: 600; color: var(--gold); letter-spacing: 0.3px; }
+    .meta { font-size: 0.85rem; color: var(--muted); }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px;
+    }
+    #login-box { max-width: 360px; margin: 12vh auto 0; }
+    #login-box h1 { margin-bottom: 14px; text-align: center; }
+    input, button {
+      font: inherit; border-radius: 8px; border: 1px solid var(--border);
+      outline: none;
+    }
+    input {
+      width: 100%; padding: 10px 12px; margin-bottom: 10px;
+      background: var(--bg); color: var(--text);
+    }
+    input:focus { border-color: var(--gold); }
+    button {
+      padding: 9px 14px; cursor: pointer; background: var(--gold);
+      color: var(--bg); font-weight: 600; border-color: transparent;
+    }
+    button.ghost {
+      background: transparent; color: var(--muted); border-color: var(--border); font-weight: 500;
+    }
+    button.danger {
+      background: transparent; color: var(--coral); border-color: rgba(242,149,128,.45);
+      padding: 6px 10px; font-size: 0.82rem; flex-shrink: 0;
+    }
+    button.danger:hover { background: rgba(242,149,128,.12); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .toolbar {
+      display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;
+    }
+    .toolbar input { flex: 1; min-width: 180px; margin-bottom: 0; }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .wish {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .wish-name { font-size: 0.9rem; font-weight: 600; color: var(--gold); }
+    .wish-time { font-size: 0.75rem; color: var(--muted); margin-left: 8px; font-weight: 400; }
+    .wish-text { font-size: 0.92rem; line-height: 1.45; margin-top: 4px; word-break: break-word; }
+    .wish-id { font-size: 0.7rem; color: var(--muted); opacity: 0.7; margin-top: 4px; font-family: monospace; }
+    .err { color: var(--coral); font-size: 0.85rem; margin-top: 8px; min-height: 1.1em; }
+    .empty { text-align: center; color: var(--muted); padding: 32px 0; font-size: 0.9rem; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Đăng nhập -->
+    <form id="login-box" class="card">
+      <h1>✦ Noel_Kduy Admin</h1>
+      <input id="email" type="email" placeholder="Email admin" autocomplete="username" required />
+      <input id="password" type="password" placeholder="Mật khẩu" autocomplete="current-password" required />
+      <button id="login-btn" type="submit" style="width:100%">Đăng nhập</button>
+      <p id="login-err" class="err"></p>
+    </form>
+
+    <!-- Bảng điều khiển -->
+    <section id="panel" class="hidden">
+      <header>
+        <div>
+          <h1>✦ Quản lý điều ước</h1>
+          <div class="meta"><span id="count">0</span> điều ước · <span id="status">Đang kết nối...</span></div>
+        </div>
+        <button id="logout-btn" class="ghost" type="button">Đăng xuất</button>
+      </header>
+
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Tìm theo tên hoặc nội dung..." />
+        <button id="refresh-btn" class="ghost" type="button">Làm mới</button>
+      </div>
+
+      <div id="list" class="list"></div>
+    </section>
+  </div>
+
+  <script>
+    // --- CẤU HÌNH ---
+    const FIREBASE_DB_URL = "https://kduy-noel-wishes-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const FIREBASE_API_KEY = "AIzaSyBP2SuYrKi5K-d4DIYOUOBiaMKCbpH-0ag";
+
+    const AUTH_KEY = "noel_admin_session";
+    let session = null; // { idToken, refreshToken, expiresAt }
+    let wishes = {};
+    let es = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function saveSession(data) {
+      session = {
+        idToken: data.idToken || data.id_token,
+        refreshToken: data.refreshToken || data.refresh_token,
+        expiresAt: Date.now() + (Number(data.expiresIn || data.expires_in) - 60) * 1000
+      };
+      sessionStorage.setItem(AUTH_KEY, JSON.stringify(session));
+    }
+
+    function clearSession() {
+      session = null;
+      sessionStorage.removeItem(AUTH_KEY);
+      if (es) { es.close(); es = null; }
+      $("panel").classList.add("hidden");
+      $("login-box").classList.remove("hidden");
+    }
+
+    async function ensureToken() {
+      if (!session) throw new Error("Chưa đăng nhập");
+      if (Date.now() < session.expiresAt) return session.idToken;
+      const res = await fetch(`https://securetoken.googleapis.com/v1/token?key=AIzaSyBP2SuYrKi5K-d4DIYOUOBiaMKCbpH-0ag`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(session.refreshToken)}`
+      });
+      if (!res.ok) { clearSession(); throw new Error("Phiên hết hạn"); }
+      saveSession(await res.json());
+      return session.idToken;
+    }
+
+    function formatTime(ts) {
+      if (!ts) return "";
+      const d = new Date(Number(ts));
+      return isNaN(d) ? "" : d.toLocaleString("vi-VN", { hour12: false });
+    }
+
+    function render() {
+      const q = $("search").value.trim().toLowerCase();
+      const entries = Object.entries(wishes)
+        .filter(([, w]) => w && typeof w === "object")
+        .sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0))
+        .filter(([id, w]) =>
+          !q ||
+          (w.name || "").toLowerCase().includes(q) ||
+          (w.wish || "").toLowerCase().includes(q) ||
+          id.toLowerCase().includes(q)
+        );
+
+      $("count").textContent = Object.keys(wishes).length;
+      const list = $("list");
+      list.innerHTML = "";
+
+      if (!entries.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = q ? "Không tìm thấy điều ước khớp." : "Chưa có điều ước nào.";
+        list.appendChild(empty);
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const [id, w] of entries) {
+        const card = document.createElement("article");
+        card.className = "wish";
+
+        const info = document.createElement("div");
+        info.style.minWidth = "0";
+
+        const head = document.createElement("div");
+        const name = document.createElement("span");
+        name.className = "wish-name";
+        name.textContent = w.name || "Ẩn danh";
+        const time = document.createElement("span");
+        time.className = "wish-time";
+        time.textContent = formatTime(w.createdAt);
+        head.append(name, time);
+
+        const text = document.createElement("p");
+        text.className = "wish-text";
+        text.textContent = w.wish || "";
+
+        const idEl = document.createElement("div");
+        idEl.className = "wish-id";
+        idEl.textContent = id;
+
+        info.append(head, text, idEl);
+
+        const btn = document.createElement("button");
+        btn.className = "danger";
+        btn.type = "button";
+        btn.textContent = "Xóa";
+        btn.onclick = () => deleteWish(id, btn);
+
+        card.append(info, btn);
+        frag.appendChild(card);
+      }
+      list.appendChild(frag);
+    }
+
+    async function fetchAll() {
+      const res = await fetch(`https://kduy-noel-wishes-default-rtdb.asia-southeast1.firebasedatabase.app/wishes.json`);
+      wishes = (await res.json()) || {};
+      render();
+    }
+
+    function connectStream() {
+      if (es) es.close();
+      es = new EventSource(`https://kduy-noel-wishes-default-rtdb.asia-southeast1.firebasedatabase.app/wishes.json`);
+      es.addEventListener("open", () => { $("status").textContent = "Real-time"; });
+      es.addEventListener("error", () => { $("status").textContent = "Đang thử kết nối lại..."; });
+      es.addEventListener("put", (e) => {
+        const { path, data } = JSON.parse(e.data);
+        if (path === "/") {
+          wishes = data || {};
+        } else {
+          const id = path.slice(1).split("/")[0];
+          if (data === null) delete wishes[id];
+          else wishes[id] = data;
+        }
+        render();
+      });
+      es.addEventListener("patch", (e) => {
+        const { data } = JSON.parse(e.data);
+        if (data && typeof data === "object") {
+          Object.assign(wishes, data);
+          render();
+        }
+      });
+    }
+
+    async function deleteWish(id, btn) {
+      if (!confirm(`Xóa điều ước "${id}"?`)) return;
+      btn.disabled = true;
+      btn.textContent = "...";
+      try {
+        const token = await ensureToken();
+        const res = await fetch(`https://kduy-noel-wishes-default-rtdb.asia-southeast1.firebasedatabase.app/wishes/${encodeURIComponent(id)}.json?auth=${encodeURIComponent(token)}`, {
+          method: "DELETE"
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        delete wishes[id];
+        render();
+      } catch (err) {
+        alert("Không xóa được: " + err.message);
+        btn.disabled = false;
+        btn.textContent = "Xóa";
+      }
+    }
+
+    function openPanel() {
+      $("login-box").classList.add("hidden");
+      $("panel").classList.remove("hidden");
+      fetchAll();
+      connectStream();
+    }
+
+    $("login-box").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("login-err").textContent = "";
+      $("login-btn").disabled = true;
+      try {
+        const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${FIREBASE_API_KEY}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: $("email").value.trim(),
+            password: $("password").value,
+            returnSecureToken: true
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || "Đăng nhập thất bại");
+        saveSession(data);
+        openPanel();
+      } catch (err) {
+        $("login-err").textContent = err.message;
+      } finally {
+        $("login-btn").disabled = false;
+      }
+    });
+
+    $("logout-btn").onclick = clearSession;
+    $("refresh-btn").onclick = fetchAll;
+    $("search").oninput = render;
+
+    // Khôi phục phiên khi reload trong cùng tab
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(AUTH_KEY) || "null");
+      if (saved && saved.refreshToken) {
+        session = saved;
+        ensureToken().then(openPanel).catch(clearSession);
+      }
+    } catch {}
+  </script>
+</body>
+</html>
