@@ -335,6 +335,45 @@
     .btn-del:hover { background: rgba(242, 149, 128, 0.14); }
     .empty { text-align: center; color: var(--muted); padding: 28px 0; font-size: 0.9rem; grid-column: 1 / -1; }
 
+    .greet-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      margin-top: 18px;
+    }
+    .greet-card { display: flex; flex-direction: column; gap: 12px; }
+    .greet-form { display: flex; flex-direction: column; gap: 10px; }
+    .greet-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.84rem; }
+    .greet-input,
+    .greet-textarea {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--bg-hero);
+      color: var(--text);
+      font: inherit;
+    }
+    .greet-textarea { min-height: 100px; resize: vertical; }
+    .greet-input:focus,
+    .greet-textarea:focus { border-color: var(--gold); outline: none; }
+    .greet-status { min-height: 1.1em; color: var(--muted); font-size: 0.82rem; }
+    .greet-status.error { color: var(--coral); }
+    .greet-list { display: flex; flex-direction: column; gap: 10px; }
+    .greet-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg-hero);
+    }
+    .greet-item-info { min-width: 0; }
+    .greet-item-label { color: var(--gold); font-weight: 700; overflow-wrap: anywhere; }
+    .greet-item-meta { color: var(--muted); font-size: 0.76rem; margin-top: 3px; }
+
     .sig {
       position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom));
       font-size: 0.75rem; color: var(--muted); opacity: 0.55; pointer-events: none;
@@ -346,6 +385,7 @@
       .hero-body { flex-direction: column; align-items: stretch; }
       .bars { justify-content: flex-end; }
       .bar-track { width: 72px; height: 96px; }
+      .greet-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -473,6 +513,47 @@
         </div>
       </div>
 
+      <div class="greet-grid">
+        <section class="card greet-card" aria-labelledby="public-greeting-title">
+          <div>
+            <div class="card-title" id="public-greeting-title">Lời chúc chung</div>
+            <div class="card-sub">Hiển thị khi mở các hộp quà chung</div>
+          </div>
+          <form id="public-greeting-form" class="greet-form">
+            <label class="greet-field" for="public-greeting-message">
+              Nội dung lời chúc
+              <textarea class="greet-textarea" id="public-greeting-message" maxlength="500"></textarea>
+            </label>
+            <button class="btn" type="submit">Lưu lời chúc chung</button>
+            <p class="greet-status" id="public-greeting-status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section class="card greet-card" aria-labelledby="private-greeting-title">
+          <div>
+            <div class="card-title" id="private-greeting-title">Lời chúc riêng (tự mã hóa)</div>
+            <div class="card-sub">Mã mở khóa và nội dung gốc không được gửi lên Firebase</div>
+          </div>
+          <form id="private-greeting-form" class="greet-form">
+            <label class="greet-field" for="private-greeting-label">
+              Nhãn / Tên gợi ý
+              <input class="greet-input" id="private-greeting-label" maxlength="60" />
+            </label>
+            <label class="greet-field" for="private-greeting-passcode">
+              Mã mở khóa / PIN riêng
+              <input class="greet-input" id="private-greeting-passcode" type="password" autocomplete="new-password" required />
+            </label>
+            <label class="greet-field" for="private-greeting-message">
+              Nội dung lời chúc riêng
+              <textarea class="greet-textarea" id="private-greeting-message" maxlength="500" required></textarea>
+            </label>
+            <button class="btn" type="submit">+ Mã hóa &amp; Lưu</button>
+            <p class="greet-status" id="private-greeting-status" aria-live="polite"></p>
+          </form>
+          <div class="greet-list" id="private-greeting-list"></div>
+        </section>
+      </div>
+
       <!-- Danh sách đầy đủ để kiểm duyệt & xóa -->
       <div class="card list-card">
         <div class="list-head">
@@ -495,9 +576,48 @@
     const AUTH_KEY = "noel_admin_session";
     let session = null;
     let wishes = {};
+    let privateGreetings = {};
     let es = null;
 
     const $ = (id) => document.getElementById(id);
+
+    function bytesToBase64(bytes) {
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary);
+    }
+
+    async function encryptGreeting(message, passcode) {
+      if (!window.crypto || !window.crypto.subtle) {
+        throw new Error("Trình duyệt không hỗ trợ Web Crypto API.");
+      }
+      const salt = window.crypto.getRandomValues(new Uint8Array(16));
+      const iv = window.crypto.getRandomValues(new Uint8Array(12));
+      const keyMaterial = await window.crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(passcode),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+      const key = await window.crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt"]
+      );
+      const encrypted = await window.crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        new TextEncoder().encode(message)
+      );
+      return {
+        salt: bytesToBase64(salt),
+        iv: bytesToBase64(iv),
+        ciphertext: bytesToBase64(new Uint8Array(encrypted))
+      };
+    }
 
     function saveSession(data) {
       session = {
@@ -697,6 +817,93 @@
       render();
     }
 
+    async function loadPublicGreeting() {
+      const status = $("public-greeting-status");
+      try {
+        const res = await fetch(`${FIREBASE_DB_URL}/greetings/public.json`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        $("public-greeting-message").value = data && typeof data.message === "string" ? data.message : "";
+        status.textContent = "";
+        status.classList.remove("error");
+      } catch (err) {
+        status.textContent = "Không tải được lời chúc chung.";
+        status.classList.add("error");
+      }
+    }
+
+    function renderPrivateGreetings() {
+      const list = $("private-greeting-list");
+      list.replaceChildren();
+      const entries = Object.entries(privateGreetings)
+        .filter(([, record]) => record && typeof record === "object")
+        .sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
+      if (!entries.length) {
+        const empty = document.createElement("p");
+        empty.className = "greet-status";
+        empty.textContent = "Chưa có lời chúc riêng nào.";
+        list.appendChild(empty);
+        return;
+      }
+      for (const [id, record] of entries) {
+        const item = document.createElement("article");
+        item.className = "greet-item";
+        const info = document.createElement("div");
+        info.className = "greet-item-info";
+        const label = document.createElement("div");
+        label.className = "greet-item-label";
+        label.textContent = record.label || "Không có nhãn";
+        const meta = document.createElement("div");
+        meta.className = "greet-item-meta";
+        meta.textContent = `${formatTime(record.createdAt)} · Đã mã hóa`;
+        info.append(label, meta);
+
+        const button = document.createElement("button");
+        button.className = "btn-del";
+        button.type = "button";
+        button.textContent = "Xóa";
+        button.addEventListener("click", () => deletePrivateGreeting(id, button));
+        item.append(info, button);
+        list.appendChild(item);
+      }
+    }
+
+    async function loadPrivateGreetings() {
+      const status = $("private-greeting-status");
+      try {
+        const res = await fetch(`${FIREBASE_DB_URL}/greetings/private.json`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        privateGreetings = (await res.json()) || {};
+        renderPrivateGreetings();
+        status.textContent = "";
+        status.classList.remove("error");
+      } catch (err) {
+        status.textContent = "Không tải được danh sách lời chúc riêng.";
+        status.classList.add("error");
+      }
+    }
+
+    async function deletePrivateGreeting(id, button) {
+      if (!confirm(`Xóa lời chúc riêng "${privateGreetings[id]?.label || id}"?`)) return;
+      button.disabled = true;
+      try {
+        const token = await ensureToken();
+        const res = await fetch(`${FIREBASE_DB_URL}/greetings/private/${encodeURIComponent(id)}.json?auth=${encodeURIComponent(token)}`, {
+          method: "DELETE"
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        delete privateGreetings[id];
+        renderPrivateGreetings();
+        const status = $("private-greeting-status");
+        status.textContent = "Đã xóa lời chúc riêng.";
+        status.classList.remove("error");
+      } catch (err) {
+        $("private-greeting-status").textContent = `Không xóa được lời chúc: ${err.message}`;
+        $("private-greeting-status").classList.add("error");
+        button.disabled = false;
+      }
+    }
+
     function connectStream() {
       if (es) es.close();
       es = new EventSource(`${FIREBASE_DB_URL}/wishes.json`);
@@ -751,7 +958,70 @@
       $("panel").classList.remove("hidden");
       fetchAll();
       connectStream();
+      loadPublicGreeting();
+      loadPrivateGreetings();
     }
+
+    $("public-greeting-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const status = $("public-greeting-status");
+      const button = e.submitter;
+      button.disabled = true;
+      try {
+        const token = await ensureToken();
+        const res = await fetch(`${FIREBASE_DB_URL}/greetings/public.json?auth=${encodeURIComponent(token)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: $("public-greeting-message").value, updatedAt: Date.now() })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        status.textContent = "Đã lưu lời chúc chung.";
+        status.classList.remove("error");
+      } catch (err) {
+        status.textContent = `Không lưu được lời chúc: ${err.message}`;
+        status.classList.add("error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    $("private-greeting-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const status = $("private-greeting-status");
+      const button = e.submitter;
+      const label = $("private-greeting-label").value.trim() || "Lời chúc riêng";
+      const passcode = $("private-greeting-passcode").value;
+      const message = $("private-greeting-message").value.trim();
+      if (!passcode || !message) {
+        status.textContent = "Hãy nhập mã mở khóa và nội dung lời chúc.";
+        status.classList.add("error");
+        return;
+      }
+      button.disabled = true;
+      status.textContent = "Đang mã hóa và lưu...";
+      status.classList.remove("error");
+      try {
+        const encrypted = await encryptGreeting(message, passcode);
+        const token = await ensureToken();
+        const id = `g_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const record = { label, ...encrypted, createdAt: Date.now() };
+        const res = await fetch(`${FIREBASE_DB_URL}/greetings/private/${encodeURIComponent(id)}.json?auth=${encodeURIComponent(token)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(record)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        privateGreetings[id] = record;
+        renderPrivateGreetings();
+        $("private-greeting-form").reset();
+        status.textContent = "Đã mã hóa và lưu lời chúc riêng.";
+      } catch (err) {
+        status.textContent = `Không lưu được lời chúc riêng: ${err.message}`;
+        status.classList.add("error");
+      } finally {
+        button.disabled = false;
+      }
+    });
 
     $("login-box").addEventListener("submit", async (e) => {
       e.preventDefault();

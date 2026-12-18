@@ -320,7 +320,6 @@ function showSecretGiftForm() {
     nameInput.id = "gift-recipient";
     nameInput.name = "name";
     nameInput.autocomplete = "name";
-    nameInput.required = true;
 
     const passwordLabel = document.createElement("label");
     passwordLabel.htmlFor = "gift-password";
@@ -349,22 +348,57 @@ function showSecretGiftForm() {
       form.classList.remove("shake");
 
       try {
-        const key = await deriveGiftKey(nameInput.value, passwordInput.value, "decrypt");
-        let message = null;
-        for (const payload of SECRET_WISHES) {
-          message = await decryptSecretWish(key, payload);
-          if (message !== null) break;
+        let privateGreetingLoaded = false;
+        try {
+          const response = await window.fetch(`${FIREBASE_DB_URL}/greetings/private.json`, { cache: "no-store" });
+          if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
+          const records = await response.json();
+          privateGreetingLoaded = true;
+          if (records && typeof records === "object") {
+            for (const record of Object.values(records)) {
+              if (
+                !record ||
+                typeof record.label !== "string" ||
+                typeof record.salt !== "string" ||
+                typeof record.iv !== "string" ||
+                typeof record.ciphertext !== "string"
+              ) continue;
+              try {
+                const message = await decryptGreeting(record, passwordInput.value);
+                showGiftMessage(record.label, message);
+                return;
+              } catch (error) {
+                if (error.name !== "OperationError" && error.name !== "InvalidCharacterError" && !(error instanceof TypeError)) {
+                  throw error;
+                }
+              }
+            }
+          }
+        } catch (error) {
+          console.warn("Không thể tải lời chúc riêng:", error);
         }
 
-        if (message === null) {
-          status.textContent = "Tên người nhận hoặc mật khẩu chưa đúng.";
+        if (nameInput.value.trim()) {
+          const key = await deriveGiftKey(nameInput.value, passwordInput.value, "decrypt");
+          let message = null;
+          for (const payload of SECRET_WISHES) {
+            message = await decryptSecretWish(key, payload);
+            if (message !== null) break;
+          }
+          if (message !== null) {
+            showGiftMessage(nameInput.value.trim(), message);
+            return;
+          }
+        }
+
+        if (!privateGreetingLoaded) {
+          status.textContent = "Chưa thể tải lời chúc riêng. Vui lòng thử lại.";
+        } else {
+          status.textContent = "Mã mở khóa chưa đúng. Vui lòng thử lại.";
           form.classList.remove("shake");
           void form.offsetWidth;
           form.classList.add("shake");
-          return;
         }
-
-        showGiftMessage(nameInput.value.trim(), message);
       } catch (error) {
         status.textContent = error.message || "Không thể mở thiệp lúc này.";
       } finally {
@@ -375,6 +409,37 @@ function showSecretGiftForm() {
     container.appendChild(form);
     nameInput.focus();
   });
+}
+
+async function decryptGreeting(record, passcode) {
+  if (!window.crypto || !window.crypto.subtle) {
+    throw new Error("Trình duyệt không hỗ trợ Web Crypto API.");
+  }
+  const keyMaterial = await window.crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(passcode),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+  const key = await window.crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      salt: base64ToBytes(record.salt),
+      iterations: 100000,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"]
+  );
+  const plaintext = await window.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: base64ToBytes(record.iv) },
+    key,
+    base64ToBytes(record.ciphertext)
+  );
+  return new TextDecoder().decode(plaintext);
 }
 
 function showWishForm() {
@@ -758,6 +823,20 @@ const AsciiTree3D = (() => {
     { id: "pub-3", type: "public", label: "^^", x: 0.95, y: -1.22, z: 1.36, size: 0.23, rot: 0.42, publicMessage: "Chúc bạn luôn được ở bên những người mình yêu quý. Giáng sinh vui vẻ và năm mới thật rực rỡ!", screenHit: null },
     { id: "sec-7", type: "secret", label: "***", x: -0.95, y: -1.22, z: -1.36, size: 0.23, rot: -0.3, screenHit: null }
   ];
+
+  async function loadPublicGreeting() {
+    try {
+      const response = await window.fetch(`${FIREBASE_DB_URL}/greetings/public.json`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
+      const data = await response.json();
+      if (!data || typeof data.message !== "string" || !data.message.trim()) return;
+      for (const gift of giftBoxes3D) {
+        if (gift.type === "public") gift.publicMessage = data.message;
+      }
+    } catch (error) {
+      console.warn("Không thể tải lời chúc chung; sẽ dùng lời chúc mặc định:", error);
+    }
+  }
 
   // Các hạt tuyết lấp lánh & gò tuyết nhỏ cố định trên bề mặt đảo tuyết
   const groundDetails = [];
@@ -2648,6 +2727,7 @@ if (pt.type === "star") {
     resize();
     buildSpiralTree();
     restoreWishStars();
+    void loadPublicGreeting();
     startFirebaseWishSync();
     buildSnow();
     bindInteractions();
