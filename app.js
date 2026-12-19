@@ -1055,17 +1055,9 @@ const AsciiTree3D = (() => {
   function acceptFirebaseSnapshot(data) {
     firebaseWishData = data && typeof data === "object" ? data : {};
     const animateNewStars = hasFirebaseSnapshot;
-    if (!hasFirebaseSnapshot) {
-      hasFirebaseSnapshot = true;
-      const serverIds = new Set(Object.keys(firebaseWishData));
-      wishStars.forEach((wish) => {
-        if (!serverIds.has(wish.id)) {
-          firebaseWishData[wish.id] = serializeWish(wish);
-          void writeWishToFirebase(wish);
-        }
-      });
-    }
+    hasFirebaseSnapshot = true;
     reconcileFirebaseWishes(firebaseWishData, animateNewStars);
+    persistWishStars();
   }
 
   function setFirebaseWishPath(path, value) {
@@ -1102,7 +1094,16 @@ const AsciiTree3D = (() => {
       const update = JSON.parse(event.data);
       let changed = false;
       if (type === "put") {
-        changed = setFirebaseWishPath(update.path || "/", update.data);
+        const path = update.path || "/";
+        if (path === "/") {
+          acceptFirebaseSnapshot(update.data);
+          return;
+        }
+        changed = setFirebaseWishPath(path, update.data);
+        if (update.data === null) {
+          acceptFirebaseSnapshot(firebaseWishData);
+          return;
+        }
       } else if (type === "patch" && update.data && typeof update.data === "object") {
         Object.entries(update.data).forEach(([key, value]) => {
           changed = setFirebaseWishPath(`${update.path || "/"}/${key}`, value) || changed;
