@@ -360,6 +360,7 @@
     .greet-status { min-height: 1.1em; color: var(--muted); font-size: 0.82rem; }
     .greet-status.error { color: var(--coral); }
     .greet-list { display: flex; flex-direction: column; gap: 10px; }
+    .public-greeting-list { max-height: 260px; overflow-y: auto; padding-right: 4px; }
     .greet-item {
       display: flex;
       align-items: flex-start;
@@ -522,11 +523,12 @@
           <form id="public-greeting-form" class="greet-form">
             <label class="greet-field" for="public-greeting-message">
               Nội dung lời chúc
-              <textarea class="greet-textarea" id="public-greeting-message" maxlength="500"></textarea>
+              <textarea class="greet-textarea" id="public-greeting-message" maxlength="500" required></textarea>
             </label>
-            <button class="btn" type="submit">Lưu lời chúc chung</button>
+            <button class="btn" type="submit">+ Thêm lời chúc chung</button>
             <p class="greet-status" id="public-greeting-status" aria-live="polite"></p>
           </form>
+          <div class="greet-list public-greeting-list" id="public-greeting-list" aria-live="polite"></div>
         </section>
 
         <section class="card greet-card" aria-labelledby="private-greeting-title">
@@ -576,6 +578,7 @@
     const AUTH_KEY = "noel_admin_session";
     let session = null;
     let wishes = {};
+    let publicGreetings = {};
     let privateGreetings = {};
     let es = null;
 
@@ -823,12 +826,87 @@
         const res = await fetch(`${FIREBASE_DB_URL}/greetings/public.json`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        $("public-greeting-message").value = data && typeof data.message === "string" ? data.message : "";
+        publicGreetings = data && typeof data === "object" ? data : {};
+        renderPublicGreetings();
         status.textContent = "";
         status.classList.remove("error");
       } catch (err) {
         status.textContent = "Không tải được lời chúc chung.";
         status.classList.add("error");
+      }
+    }
+
+    function getPublicGreetingEntries() {
+      const entries = [];
+      if (typeof publicGreetings.message === "string" && publicGreetings.message.trim()) {
+        entries.push(["message", {
+          message: publicGreetings.message,
+          createdAt: Number(publicGreetings.updatedAt) || 0
+        }]);
+      }
+
+      const records = Object.entries(publicGreetings)
+        .filter(([id, record]) => (
+          id !== "message" &&
+          record &&
+          typeof record === "object" &&
+          typeof record.message === "string" &&
+          record.message.trim()
+        ))
+        .sort(([idA, a], [idB, b]) => {
+          if (idA === "message") return -1;
+          if (idB === "message") return 1;
+          return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0) || idA.localeCompare(idB);
+        });
+      return entries.concat(records);
+    }
+
+    function renderPublicGreetings() {
+      const list = $("public-greeting-list");
+      list.replaceChildren();
+      const entries = getPublicGreetingEntries();
+      if (!entries.length) {
+        const empty = document.createElement("p");
+        empty.className = "greet-status";
+        empty.textContent = "Chưa có lời chúc chung nào.";
+        list.appendChild(empty);
+        return;
+      }
+
+      for (const [id, record] of entries) {
+        const item = document.createElement("article");
+        item.className = "greet-item";
+        const message = document.createElement("div");
+        message.className = "greet-item-label";
+        message.textContent = record.message;
+        const button = document.createElement("button");
+        button.className = "btn-del";
+        button.type = "button";
+        button.textContent = "Xóa";
+        button.addEventListener("click", () => deletePublicGreeting(id, button));
+        item.append(message, button);
+        list.appendChild(item);
+      }
+    }
+
+    async function deletePublicGreeting(id, button) {
+      if (!confirm("Xóa lời chúc chung này?")) return;
+      button.disabled = true;
+      try {
+        const token = await ensureToken();
+        const res = await fetch(`${FIREBASE_DB_URL}/greetings/public/${encodeURIComponent(id)}.json?auth=${encodeURIComponent(token)}`, {
+          method: "DELETE"
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        delete publicGreetings[id];
+        renderPublicGreetings();
+        const status = $("public-greeting-status");
+        status.textContent = "Đã xóa lời chúc chung.";
+        status.classList.remove("error");
+      } catch (err) {
+        $("public-greeting-status").textContent = `Không xóa được lời chúc: ${err.message}`;
+        $("public-greeting-status").classList.add("error");
+        button.disabled = false;
       }
     }
 
@@ -966,19 +1044,31 @@
       e.preventDefault();
       const status = $("public-greeting-status");
       const button = e.submitter;
+      const message = $("public-greeting-message").value.trim();
+      if (!message) {
+        status.textContent = "Hãy nhập nội dung lời chúc chung.";
+        status.classList.add("error");
+        return;
+      }
       button.disabled = true;
       try {
         const token = await ensureToken();
-        const res = await fetch(`${FIREBASE_DB_URL}/greetings/public.json?auth=${encodeURIComponent(token)}`, {
+        const createdAt = Date.now();
+        const id = `p_${createdAt}_${Math.random().toString(36).slice(2, 6)}`;
+        const record = { message, createdAt };
+        const res = await fetch(`${FIREBASE_DB_URL}/greetings/public/${encodeURIComponent(id)}.json?auth=${encodeURIComponent(token)}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: $("public-greeting-message").value, updatedAt: Date.now() })
+          body: JSON.stringify(record)
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        status.textContent = "Đã lưu lời chúc chung.";
+        publicGreetings[id] = record;
+        renderPublicGreetings();
+        $("public-greeting-form").reset();
+        status.textContent = "Đã thêm lời chúc chung.";
         status.classList.remove("error");
       } catch (err) {
-        status.textContent = `Không lưu được lời chúc: ${err.message}`;
+        status.textContent = `Không thêm được lời chúc: ${err.message}`;
         status.classList.add("error");
       } finally {
         button.disabled = false;

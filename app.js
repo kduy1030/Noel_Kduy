@@ -11,20 +11,7 @@ const giftModalContent = document.getElementById("gift-modal-content");
 let modalOpenedAt = -Infinity;
 let wishDeleteConfirmTimer = null;
 
-const SECRET_WISHES = [
-  {
-    "iv": "dmjBp3+7zN4BNQpD",
-    "ciphertext": "VY3oTIDxijj2zJac9wScgyA3ko+ORY8/InsN70TUz85RGK/yAjHqS0OR6dv8KtES+UFWILcIWA=="
-  },
-  {
-    "iv": "UEVaPvd9b+iKh0HJ",
-    "ciphertext": "7wumqt0/YMsRtf73Kpq+mfQNAJNbV4HDpsF/OsKrzASOkCEZGe5Enym1jghgR5hBh0rGcP9eFjhMiNEpx70aJXdQKzGy0JePlEkg7utUqBGtP1QZDhgWJiykxrF4lXrfFaYOIsg+MV6kse27leivGDLwVP/KtZESp37fj6/JcHNTEFTav8yhHMAl4JUClg=="
-  },
-  {
-    iv: "Rq7jCBCML/sGRAHp",
-    ciphertext: "NkY23GqKOdSVVvG9VXSVSTmgv5c4+5A1WXkOmzFSuUW3p9ihwIcHPFMlvjl7ztmdZbS6Mav6t1mkMjukBasJY5Nsrs6ViFbTgloRcap4uDUhTvpbgc/UKN4OKUJkh/A9CeuFAdodk3lS1XrC7pxBiwyO9lON6+gRLQYpR9X5T+fklZCN9KnbmnIb/hkx/YRLhirpoutAUngf+2+TzWA9mcFbzwWaI9x2eJ8eFmalhAJMAuiQ"
-  }
-];
+
 
 const GIFT_MAGIC_PREFIX = "XMAS-GIFT-v1\n";
 const FIREBASE_DB_URL = "https://kduy-noel-wishes-default-rtdb.asia-southeast1.firebasedatabase.app";
@@ -156,6 +143,10 @@ function normalizeRecipientName(name) {
   return name.normalize("NFC").trim().toLocaleLowerCase("vi-VN");
 }
 
+function normalizeGreetingName(name) {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 function base64ToBytes(value) {
   return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }
@@ -213,7 +204,7 @@ function showGiftMessage(name, message, wishId = null, ownerId = null) {
     if (name) {
       const greeting = document.createElement("p");
       greeting.className = "gift-greeting";
-      greeting.textContent = `To ${name},`;
+      greeting.textContent = `${wishId === null ? "To" : "From"} ${name},`;
       container.appendChild(greeting);
     }
 
@@ -354,25 +345,34 @@ function showSecretGiftForm() {
           if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
           const records = await response.json();
           privateGreetingLoaded = true;
-          if (records && typeof records === "object") {
-            for (const record of Object.values(records)) {
-              if (
-                !record ||
-                typeof record.label !== "string" ||
-                typeof record.salt !== "string" ||
-                typeof record.iv !== "string" ||
-                typeof record.ciphertext !== "string"
-              ) continue;
-              try {
-                const message = await decryptGreeting(record, passwordInput.value);
-                showGiftMessage(record.label, message);
-                return;
-              } catch (error) {
-                if (error.name !== "OperationError" && error.name !== "InvalidCharacterError" && !(error instanceof TypeError)) {
-                  throw error;
-                }
-              }
+          const candidates = records && typeof records === "object" ? Object.values(records) : [];
+          const normalizedInputName = normalizeGreetingName(nameInput.value);
+          const record = candidates.find((candidate) => (
+            candidate &&
+            typeof candidate.label === "string" &&
+            normalizedInputName &&
+            normalizeGreetingName(candidate.label) === normalizedInputName &&
+            typeof candidate.salt === "string" &&
+            typeof candidate.iv === "string" &&
+            typeof candidate.ciphertext === "string"
+          ));
+          if (!record) {
+            status.textContent = "Không tìm thấy lời chúc cho tên này.";
+            return;
+          }
+          try {
+            const message = await decryptGreeting(record, passwordInput.value);
+            showGiftMessage(record.label, message);
+            return;
+          } catch (error) {
+            if (error.name !== "OperationError" && error.name !== "InvalidCharacterError" && !(error instanceof TypeError)) {
+              throw error;
             }
+            status.textContent = "Mã mở khóa chưa đúng. Vui lòng thử lại.";
+            form.classList.remove("shake");
+            void form.offsetWidth;
+            form.classList.add("shake");
+            return;
           }
         } catch (error) {
           console.warn("Không thể tải lời chúc riêng:", error);
@@ -394,10 +394,7 @@ function showSecretGiftForm() {
         if (!privateGreetingLoaded) {
           status.textContent = "Chưa thể tải lời chúc riêng. Vui lòng thử lại.";
         } else {
-          status.textContent = "Mã mở khóa chưa đúng. Vui lòng thử lại.";
-          form.classList.remove("shake");
-          void form.offsetWidth;
-          form.classList.add("shake");
+          status.textContent = "Không tìm thấy lời chúc cho tên này.";
         }
       } catch (error) {
         status.textContent = error.message || "Không thể mở thiệp lúc này.";
@@ -825,15 +822,41 @@ const AsciiTree3D = (() => {
   ];
 
   async function loadPublicGreeting() {
+    const publicGifts = giftBoxes3D.filter((gift) => gift.type === "public");
+    const defaultMessages = publicGifts.map((gift) => gift.publicMessage);
+    const applyMessages = (messages) => {
+      publicGifts.forEach((gift, index) => {
+        gift.publicMessage = messages[index % messages.length];
+      });
+    };
+
     try {
       const response = await window.fetch(`${FIREBASE_DB_URL}/greetings/public.json`, { cache: "no-store" });
       if (!response.ok) throw new Error(`Firebase returned HTTP ${response.status}.`);
       const data = await response.json();
-      if (!data || typeof data.message !== "string" || !data.message.trim()) return;
-      for (const gift of giftBoxes3D) {
-        if (gift.type === "public") gift.publicMessage = data.message;
+      const messages = [];
+      if (data && typeof data === "object") {
+        if (typeof data.message === "string" && data.message.trim()) {
+          messages.push(data.message);
+        }
+        const records = Object.entries(data)
+          .filter(([id, record]) => (
+            id !== "message" &&
+            record &&
+            typeof record === "object" &&
+            typeof record.message === "string" &&
+            record.message.trim()
+          ))
+          .sort(([idA, a], [idB, b]) => {
+            const createdAtA = Number(a.createdAt) || 0;
+            const createdAtB = Number(b.createdAt) || 0;
+            return createdAtA - createdAtB || idA.localeCompare(idB);
+          });
+        messages.push(...records.map(([, record]) => record.message));
       }
+      applyMessages(messages.length ? messages : defaultMessages);
     } catch (error) {
+      applyMessages(defaultMessages);
       console.warn("Không thể tải lời chúc chung; sẽ dùng lời chúc mặc định:", error);
     }
   }
