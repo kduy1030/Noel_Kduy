@@ -213,7 +213,7 @@ function showGiftMessage(name, message, wishId = null, ownerId = null) {
     if (name) {
       const greeting = document.createElement("p");
       greeting.className = "gift-greeting";
-      greeting.textContent = `From ${name},`;
+      greeting.textContent = `To ${name},`;
       container.appendChild(greeting);
     }
 
